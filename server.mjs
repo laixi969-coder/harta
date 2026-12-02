@@ -54,8 +54,7 @@ import {
   addToWhitelist,
   changePassword,
   isAdmin,
-  isWhitelisted,
-  findUser,
+  findActiveUser,
   listUsersPublic,
   listWhitelist,
   loginOrBootstrap,
@@ -98,9 +97,8 @@ const ROOT = process.cwd();
 
 function currentUser(req) {
   const user = readSession(parseCookies(req.headers.cookie).harta_sid);
-  if (!user || !isWhitelisted(user.email)) return null;
-  const account = findUser(user.email);
-  return account?.passwordHash ? { email: account.email, role: account.role } : null;
+  const account = user && findActiveUser(user.email);
+  return account ? { email: account.email, role: account.role } : null;
 }
 
 function requireUser(req, res) {
@@ -320,7 +318,6 @@ async function handleApi(req, res, url) {
         return json(res,200,redeemPairing(await readBody(req)));
       }
       const body=await readBody(req,768*1024),r=authenticateConnector(req.headers.authorization||'');
-      if(!isWhitelisted(r.email)||!findUser(r.email)?.passwordHash)return json(res,401,{error:'Harta 账号已停用'});
       if(action==='delivery-claim')return json(res,200,{job:claimDelivery(r)});
       if(action==='delivery-authorize')return json(res,200,authorizeDelivery(r,body));
       if(action==='delivery-complete')return json(res,200,{job:completeDelivery(r,body)});
@@ -360,7 +357,10 @@ async function handleApi(req, res, url) {
   if(url.pathname.startsWith('/api/browser-connections/')&&req.method==='POST'){
     const user=requireUser(req,res);if(!user)return;
     try{const body=await readBody(req),action=url.pathname.slice('/api/browser-connections/'.length);
-      if(action==='pair')return json(res,200,issuePairing(user.email,body));
+      if(action==='pair'){
+        if(!requireUser(req,res))return;
+        return json(res,200,issuePairing(user.email,body));
+      }
       if(action==='revoke')return json(res,200,{connections:revokeConnection(user.email,body)});
       if(action==='collect')return json(res,202,{job:queueCollection(user.email,body)});
       if(action==='cancel'){cancelCollection(user.email,body);return json(res,200,{jobs:connectorJobs(user.email)});}

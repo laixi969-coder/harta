@@ -2218,6 +2218,11 @@ function providerCard(id, p, active) {
         ${keyRow}
         <label class="llm-field-k" for="llm-base-${esc(id)}">接口地址</label>
         ${baseRow}
+        ${p.hasKey && p.baseUrl ? `<form data-llm-rekey="${esc(id)}" hidden>
+          <label class="llm-field-k" for="llm-new-key-${esc(id)}">新地址的 API Key</label>
+          <input id="llm-new-key-${esc(id)}" name="apiKey" type="password" autocomplete="new-password" maxlength="4096" required>
+          <button class="do" type="submit">保存地址和密钥</button>
+        </form>` : ''}
         <p class="meta">${esc(p.lastTestDetail || "还没测过连接")}${syncLine}</p>
       </div>
       <nav class="llm-tabs" aria-label="模型分类">
@@ -3493,7 +3498,28 @@ async function saveLlmField(id, patch, after) {
   return true;
 }
 
-/* 密钥、地址、名字不设保存键：敲完走到别处就算存。Esc 是唯一的反悔口。 */
+function showEndpointKeyForm(base) {
+  const form = base.closest('.llm-fields').querySelector('[data-llm-rekey]');
+  if (!form) return false;
+  const address = base.value.trim().replace(/\/+$/, '');
+  form.hidden = !address || address === (base.dataset.orig || '').replace(/\/+$/, '');
+  if (form.hidden) form.reset();
+  return !form.hidden;
+}
+
+document.body.addEventListener('submit', async event => {
+  const form = event.target.closest('[data-llm-rekey]');
+  if (!form) return;
+  event.preventDefault();
+  const base = form.closest('.llm-fields').querySelector('[data-llm-base]');
+  const apiKey = form.elements.apiKey.value.trim();
+  if (!apiKey || !showEndpointKeyForm(base)) return;
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try { await saveLlmField(form.dataset.llmRekey, {baseUrl:base.value.trim(), apiKey}); }
+  finally { button.disabled = false; }
+});
+
 document.body.addEventListener("focusout", (e) => {
   const key = e.target.closest?.("[data-llm-key]");
   if (key) {
@@ -3505,7 +3531,7 @@ document.body.addEventListener("focusout", (e) => {
   const base = e.target.closest?.("[data-llm-base]");
   if (base && !base.dataset.cancel) {
     const v = base.value.trim().replace(/\/+$/, "");
-    if (v === (base.dataset.orig || "")) return;
+    if (v === (base.dataset.orig || "") || showEndpointKeyForm(base)) return;
     saveLlmField(base.dataset.llmBase, { baseUrl: v }, () => delete state.llmBaseEdit[base.dataset.llmBase]);
     return;
   }
@@ -3545,6 +3571,7 @@ document.body.addEventListener("change", (e) => {
 });
 
 document.body.addEventListener("input", (e) => {
+  if (e.target.matches('[data-llm-base]')) showEndpointKeyForm(e.target);
   if (e.target.id !== "content-search") return;
   state.contentFilter.query = e.target.value.trim();
   applyContentFilters();

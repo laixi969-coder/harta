@@ -23,10 +23,10 @@ try {
   await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw new Error('Test server exited');})]);
   const chrome=process.env.HARTA_BROWSER_EXECUTABLE||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   browser=await chromium.launch({headless:true,...(fs.existsSync(chrome)?{executablePath:chrome}:{})});
-  const context=await browser.newContext({extraHTTPHeaders:{origin},viewport:{width:1440,height:1000}}),anon=await browser.newContext({extraHTTPHeaders:{origin},extraHTTPHeaders:{origin}});
+  const context=await browser.newContext({extraHTTPHeaders:{origin},viewport:{width:1440,height:1000}}),anon=await browser.newContext({extraHTTPHeaders:{origin}});
   assert.equal((await context.request.post(origin+'/api/login',{data:{email:'66445039@qq.com',password:'security-browser-fixture'}})).status(),200);
   const invite=await (await context.request.post(origin+'/api/whitelist',{data:{email:'other+review@example.test'}})).json();
-  const other=await browser.newContext({extraHTTPHeaders:{origin},extraHTTPHeaders:{origin}});assert.equal((await other.request.post(origin+'/api/register',{data:{email:'other+review@example.test',password:'other-browser-fixture',activationCode:invite.activationCode}})).status(),200);
+  const other=await browser.newContext({extraHTTPHeaders:{origin}});assert.equal((await other.request.post(origin+'/api/register',{data:{email:'other+review@example.test',password:'other-browser-fixture',activationCode:invite.activationCode}})).status(),200);
   assert.equal((await other.request.get(origin+'/api/reports/p1/preview')).status(),404);
   assert.equal((await other.request.post(origin+'/api/reports/p1/share',{data:{enabled:true}})).status(),404);
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -62,8 +62,28 @@ try {
   await page.locator('#material-external-consent').check();
   await page.locator('#material-files').setInputFiles({name:'second.txt',mimeType:'text/plain',buffer:Buffer.from('新的资料')});
   assert.equal(await page.locator('#material-external-consent').isChecked(),false);
+  const originalBase = 'https://model-a.example.test/v1', nextBase = 'https://model-b.example.test/v1';
+  assert.equal((await context.request.post(origin+'/api/llm', {data:{id:'custom',baseUrl:originalBase,apiKey:'fixture-first-key'}})).status(),200);
+  await page.reload();
+  if (!await page.locator('[data-nav=settings]').isVisible()) await page.locator('.rail-more > summary').click();
+  await page.locator('[data-nav=settings]').click();
+  const fold = page.locator('[data-llm-fold=custom]');
+  await fold.waitFor({state:'visible'});
+  if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
+  const base = page.locator('[data-llm-base=custom]');
+  await base.fill(nextBase);
+  const rekey = page.locator('[data-llm-rekey=custom]');
+  await rekey.getByLabel('新地址的 API Key').fill('fixture-second-key');
+  const before = await (await context.request.get(origin+'/api/llm')).json();
+  assert.equal(before.providers.custom.baseUrl, originalBase);
+  const saved = page.waitForResponse(r => r.url() === origin+'/api/llm' && r.request().method() === 'POST');
+  await rekey.getByRole('button',{name:'保存地址和密钥'}).click();
+  assert.equal((await saved).status(),200);
+  const after = await (await context.request.get(origin+'/api/llm')).json();
+  assert.equal(after.providers.custom.baseUrl,nextBase);
+  assert.equal(JSON.stringify(after).includes('fixture-second-key'),false);
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({result:'passed',checks:['authenticated preview','explicit share/revoke','anonymous isolation','PDF/Word export','upload consent','isolated text parsing','consent reset on new files'],paidRequests:0},null,2));
+  console.log(JSON.stringify({result:'passed',checks:['authenticated preview','explicit share/revoke','anonymous isolation','PDF/Word export','upload consent','isolated text parsing','consent reset on new files','atomic endpoint and key update'],paidRequests:0},null,2));
 } finally {
   process.chdir(root);await browser?.close();if(server&&server.exitCode===null){server.kill();await once(server,'exit');}fs.rmSync(dir,{recursive:true,force:true});
 }
