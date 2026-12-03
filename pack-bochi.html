@@ -5,16 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>南洲柏齿｜获客素材提案</title>
   <link rel="stylesheet" href="css/app.css?v=20260921h">
-  <link rel="stylesheet" href="css/future-studio.css?v=20261031-constructivist-system">
+  <link rel="stylesheet" href="css/future-studio.css?v=20261203">
   <script>
     (function () {
       var q = new URLSearchParams(location.search).get("theme");
-      var fresh = localStorage.getItem("harta-visual-version") !== "color-block-v1";
-      var t = q || (fresh ? "dark" : localStorage.getItem("harta-theme") || "dark");
-      if (fresh) { localStorage.setItem("harta-theme", t); localStorage.setItem("harta-visual-version", "color-block-v1"); }
+      var saved = localStorage.getItem("harta-theme");
+      var system = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      var t = [q, saved].find(value => value === "light" || value === "dark") || system;
       document.documentElement.setAttribute("data-theme", t);
     })();
   </script>
+  <link rel="stylesheet" href="/css/liquid-glass.css">
 </head>
 <body>
   <a class="skip" href="#letter">跳到正文</a>

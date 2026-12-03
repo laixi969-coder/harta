@@ -76,6 +76,7 @@ try{
   await page.getByRole('button',{name:'创作新内容',exact:true}).click();
   await page.locator('#cm-content-scope [data-cm-form=generate]').waitFor({state:'visible'});
   assert.equal(await page.locator('#cm-content-scope [data-cm-form=generate] select').first().evaluate(el=>el===document.activeElement),true);
+  await page.getByText('平台、形式与传播用途',{exact:true}).click();
   await page.locator('#cm-content-scope [name=creationEntry]').selectOption('feed');
   await page.locator('#cm-content-scope [name=distributionIntent]').selectOption('mixed');
   assert.equal(await page.locator('#cm-content-scope [name=creationEntry]').inputValue(),'feed');
@@ -94,6 +95,9 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Mobile content must not overflow');
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:path.join(output,'content-mobile.png')});
   await page.locator('[data-theme-toggle]').click();await contrastCheck(page,'dark');await page.screenshot({path:path.join(output,'content-mobile-dark.png')});
+  await page.setViewportSize({width:1440,height:960});
+  await contrastCheck(page,'desktop dark');await page.screenshot({path:path.join(output,'content-desktop-dark.png')});
+  await page.setViewportSize({width:390,height:844});
   await page.locator('#mobile-menu-toggle').click();await page.locator('#harta-navigation [data-nav=workbench]').click();
   await page.locator('#cm-workbench h1').waitFor();assert.equal(await page.locator('#harta-navigation').evaluate(el=>el.open),false);
   await page.goto(origin+'/login.html',{waitUntil:'domcontentloaded'});

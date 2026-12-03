@@ -1,5 +1,5 @@
-/* Harta Workspace — Darkroom × Constructivist Print Studio (Unslopped, Red & Blue Preserved) */
-@import url("./studio-tokens.css?v=20261127-unslop-rb");
+/* Harta Workspace — Workspace navigation, controls and content */
+@import url("./studio-tokens.css?v=20261203");
 
 /* Keyword intake preview */
 #keyword-preview fieldset{min-width:0;margin:16px 0 0;padding:16px;border:1px solid var(--border);border-radius:var(--r)}
@@ -52,7 +52,7 @@ body .main{position:relative;max-width:1360px;margin:0 auto;padding:0 32px 64px;
 .tools .btn{font-size:13px;min-height:36px;padding:6px 12px}
 .tools .btn .icon{width:16px;height:16px;stroke-width:1.5}
 
-/* Page Headings — Signature Constructivist Colour Fields (Red / Blue / Ink) */
+/* Page Headings — Page hierarchy */
 body .main>[data-view]{padding:0;margin:0}
 .cm-heading{margin:0 0 20px;align-items:center;gap:16px}
 .cm-root .cm-heading h1,
@@ -65,11 +65,8 @@ body[data-shell="future-studio"] :is(.hook h1,.cm-heading h1,section[data-view="
 
 body[data-shell="future-studio"] :is(section[data-view],#workspace-materials,#workspace-research,#workspace-overview){--section-color:var(--accent);--section-block:var(--accent)}
 body[data-shell="future-studio"] section[data-view]>.hook{padding:0 0 16px;margin:0 0 20px;border-bottom:1px solid var(--border);background:transparent}
-body[data-shell="future-studio"] :is(section[data-view="customers"]>.hook,section[data-view="leads"]>.hook,section[data-view="connections"]>.hook,section[data-view="delivery"]>.hook,section[data-view="conversations"] .cm-heading){background:var(--construction-blue);color:var(--on-blue);border-color:var(--construction-blue)}
-body[data-shell="future-studio"] :is(section[data-view="pack"]>.hook,section[data-view="today"]>.hook,section[data-view="content-home"] .cm-heading){background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
-body[data-shell="future-studio"] :is(section[data-view="ledger"]>.hook,section[data-view="settings"]>.hook,section[data-view="agents"]>.hook,section[data-view="crew"]>.hook){background:var(--film);color:var(--on-ink);border-color:var(--film)}
 body[data-shell="future-studio"] :is(section[data-view="customers"]>.hook,section[data-view="leads"]>.hook,section[data-view="pack"]>.hook,section[data-view="today"]>.hook,section[data-view="ledger"]>.hook,section[data-view="settings"]>.hook,section[data-view="agents"]>.hook,section[data-view="crew"]>.hook,section[data-view="content-home"] .cm-heading,section[data-view="conversations"] .cm-heading){
-  padding:20px 24px;border-width:1px;border-style:solid;border-radius:var(--r)
+  padding:20px 0;border:0;background:transparent;color:var(--ink-1)
 }
 body[data-shell="future-studio"] :is(section[data-view="customers"]>.hook,section[data-view="leads"]>.hook,section[data-view="pack"]>.hook,section[data-view="today"]>.hook,section[data-view="ledger"]>.hook,section[data-view="settings"]>.hook,section[data-view="agents"]>.hook,section[data-view="crew"]>.hook,section[data-view="content-home"] .cm-heading,section[data-view="conversations"] .cm-heading) :is(h1,h2,h3,p){color:inherit}
 body[data-shell="future-studio"] :is(.kicker,section[data-view]>.hook .kicker){display:inline-flex;align-items:center;padding:4px 8px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--accent-soft);color:var(--accent-ink);font-family:var(--font-meta);font-size:12px;line-height:16px;letter-spacing:.01em;margin-bottom:8px}
@@ -87,7 +84,7 @@ body[data-shell="future-studio"] :is(.btn,.do,.go,.job-actions button):active:no
 body[data-shell="future-studio"] :is(.btn.ghost,.do-quiet,.go,.job-actions button){background:var(--bg);color:var(--ink-1);border:1px solid var(--control-border)}
 body[data-shell="future-studio"] :is(.btn.ghost,.do-quiet,.go,.job-actions button):hover{background:var(--panel-2);color:var(--ink-1);border-color:var(--control-border-hover)}
 
-/* Primary actions keep Harta vermilion red */
+/* Primary actions */
 body[data-shell="future-studio"] :is(.cm-root .btn:not(.ghost),.btn:not(.ghost):not(.linkish),#create-customer,#import-keywords,#save-growth-direction,#add-ledger,#save-research-config,#ledger-new,.acq-root .acq-form>.btn[type=submit],.acq-root .acq-form>.acts>.btn:not(.ghost),.agent-detail-layout button[type=submit]){
   background:var(--accent);color:var(--on-accent);border:1px solid var(--accent)
 }
@@ -130,17 +127,17 @@ body[data-shell="future-studio"] .stamp{color:var(--accent-ink);border-color:col
 .studio-lane header{display:flex;justify-content:space-between;align-items:center;padding-bottom:16px;border-bottom:1px solid var(--border)}
 .cm-root .studio-lane h2{font-size:20px;font-weight:500;letter-spacing:-.01em;margin:0;color:var(--ink-1)}
 
-/* Signature Vermilion Square & Klein Blue Circle Marks */
+/* Acquisition and creation symbols */
 .studio-path-symbol{display:grid;place-items:center;width:36px;height:36px;flex:0 0 36px;background:var(--accent);color:var(--on-accent);border-radius:var(--r-xs);font-size:18px;line-height:1}
 .studio-lane-content .studio-path-symbol{background:var(--construction-blue);color:var(--on-blue);border-radius:50%}
 .studio-path-symbol svg{width:16px;height:16px;stroke-width:1.75}
 .cm-root .studio-lane-description{font-size:13px;color:var(--ink-3);margin:8px 0 0;line-height:1.6}
 
-/* Signature Klein Blue & Vermilion Red Result Bands */
+/* Acquisition and creation results */
 .studio-lane-active .studio-path-result,
 .studio-lane-content .studio-path-result{display:flex;align-items:baseline;gap:16px;min-height:80px;margin:16px 0;padding:16px 20px;border-radius:var(--r);box-shadow:none}
-.studio-lane-active .studio-path-result{background:var(--construction-blue);color:var(--on-blue)}
-.studio-lane-content .studio-path-result{background:var(--accent);color:var(--on-accent)}
+.studio-lane-active .studio-path-result{background:var(--accent-soft);color:var(--accent-ink)}
+.studio-lane-content .studio-path-result{background:var(--studio-content-soft);color:var(--studio-content-ink)}
 .studio-lane-active .studio-path-result>strong,
 .studio-lane-content .studio-path-result>strong{font:500 44px/1 Inter,var(--font-ui);letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:inherit}
 .studio-lane-active .studio-path-result>span,

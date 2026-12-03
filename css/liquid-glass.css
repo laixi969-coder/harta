@@ -1,0 +1,156 @@
+/* Color from the workspace sits behind a single layer of navigation glass. */
+:root {
+  --glass-surface: #fffbf3;
+  --glass-edge: #fffaf0f5;
+  --glass-rim: #84512e49;
+  --glass-fill: #fff5e8e0;
+  --glass-glint: #ffffffcc;
+  --glass-shadow: 0 6px 24px -12px #63381650;
+  --acquisition-tint: #f8c690;
+  --creation-tint: #eebda4;
+  --central-tint: #f6e2bd;
+  --apricot: #ffe0cc;
+  --glass-canvas: #faf5ec;
+  --workspace-wash: radial-gradient(ellipse 65% 360px at 0 0, var(--acquisition-tint), transparent 80%),
+    radial-gradient(ellipse 60% 440px at 100% 5%, var(--creation-tint), transparent 84%),
+    radial-gradient(ellipse 80% 320px at 46% 0, var(--central-tint), transparent 80%);
+}
+[data-theme="dark"] {
+  --glass-surface: #302a24;
+  --glass-edge: #ffe1b98c;
+  --glass-rim: #17110d80;
+  --glass-fill: #1d1510aa;
+  --glass-glint: #ffe8c737;
+  --glass-shadow: 0 8px 28px -12px #110c09cc;
+  --acquisition-tint: #58412b;
+  --creation-tint: #533831;
+  --central-tint: #322c25;
+  --apricot: #593e35;
+  --glass-canvas: #191715;
+  --workspace-wash:
+    radial-gradient(ellipse 64vw 190px at 87% -75px, transparent 66%, #e3a46e45 76%, #f9c29160 78%, #9f5b3248 80%, transparent 89%),
+    radial-gradient(ellipse 68% 340px at 15% 0, #65412b, transparent 86%),
+    radial-gradient(ellipse 57% 300px at 89% 0, #714124, transparent 84%);
+}
+body[data-shell="future-studio"], .app-shell, .main-shell,
+body.is-login .login-screen, .landing-registration .landing-background,
+body:has(> .public-header), body:has(> .pack) {
+  background: var(--workspace-wash), var(--glass-canvas);
+}
+.landing-registration .landing-background::after { background: none; }
+
+/* Opaque by default. Clear amber controls retain a crisp view of the surface below. */
+body[data-shell] .rail, body[data-shell] .ui-mobile-bar,
+body[data-shell] .studio-menu-content, body[data-shell] .cm-content-tabs,
+.app-shell .topbar, .app-shell .results-toolbar .filter-tabs,
+.public-header, .landing-registration .landing-nav, .is-login .site-header .nav {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--glass-surface);
+  border: 1px solid var(--glass-rim);
+  box-shadow: inset 0 1px 1px var(--glass-edge), var(--glass-shadow);
+}
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+    body[data-shell] .rail, body[data-shell] .ui-mobile-bar,
+    body[data-shell] .studio-menu-content, body[data-shell] .cm-content-tabs,
+    .app-shell .topbar, .app-shell .results-toolbar .filter-tabs,
+    .public-header, .landing-registration .landing-nav, .is-login .site-header .nav {
+      background: linear-gradient(174deg, var(--glass-glint), transparent 25%), var(--glass-fill);
+      box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 -1px 0 var(--glass-rim), var(--glass-shadow);
+    }
+}
+/* Directional reflections trace the perimeter of the smoked glass. */
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  [data-theme="dark"] :is(body[data-shell] .rail, body[data-shell] .ui-mobile-bar,
+      body[data-shell] .studio-menu-content, body[data-shell] .cm-content-tabs,
+      body[data-shell] .studio-entry, .app-shell .topbar, .app-shell .results-toolbar .filter-tabs) {
+    background:
+      radial-gradient(ellipse 52% 44% at 12% 0%, #fff0d638, transparent 92%),
+      radial-gradient(ellipse 39% 58% at 85% 118%, #ffac6266, transparent 95%),
+      linear-gradient(115deg, #efb78214 2%, transparent 26% 54%, #ffdaaa13 66%, transparent 82%),
+      var(--glass-fill);
+    border: 1px solid #b483595f;
+    border-top-color: #f6d8af88;
+    box-shadow: inset 1px 1px 1px #fff2d75e, inset -1px -1px 1px #f9b67c42,
+      inset 0 -4px 9px -7px #ffd9a5, 0 5px 12px -6px #080503cf;
+  }
+  [data-theme="dark"] body[data-shell] .studio-menu-content { background-color: #231b16ed; }
+  [data-theme="dark"] body[data-shell] .cm-content-tabs [aria-selected="true"] {
+    background: linear-gradient(158deg, #70543e, #443226 55%, #634630);
+    box-shadow: inset 0 1px 0 #ffe5bfa3, inset 0 -1px 0 #d4936280, 0 2px 4px #100a07b3;
+  }
+  [data-theme="dark"] body[data-shell] .studio-entry:hover { border-color: #edbc8c; }
+}
+@media (min-width: 861px) {
+  body[data-shell] .rail {
+    top: 8px;
+    width: min(calc(100% - 32px), 1360px);
+    margin: 8px auto 0;
+    padding-inline: clamp(12px, 2vw, 28px);
+    border-radius: 24px;
+  }
+  body[data-shell] .cm-content-tabs { top: 76px; }
+}
+body[data-shell] .cm-content-tabs {
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 20px;
+}
+body[data-shell] .cm-content-tabs [role="tab"] { padding-inline: 16px; border-radius: 16px; }
+body[data-shell] .cm-content-tabs [aria-selected="true"] {
+  background: var(--bg);
+  color: var(--ink-1);
+  box-shadow: 0 1px 5px var(--glass-rim);
+}
+body[data-shell] .cm-content-tabs [aria-selected="true"]::after { display: none; }
+body[data-shell] .studio-lane, body[data-shell] .studio-entry {
+  --lane-tint: var(--acquisition-tint);
+  border-radius: 18px;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--lane-tint) 44%, var(--bg)), var(--bg) 76%);
+}
+body[data-shell] .studio-lane-content, body[data-shell] .studio-entry:nth-child(2) { --lane-tint: var(--creation-tint); }
+body[data-shell] .studio-entry:hover { border-color: var(--control-border-hover); }
+.app-shell .results-toolbar .filter-tabs { padding: 4px; border-radius: 16px; }
+body:has(> .pack) .pack { background: var(--bg); border-radius: 18px; }
+.public-header { position: relative; }
+.pricing-plan { background: #fff; border-top: 3px solid var(--acquisition-tint); }
+.pricing-plan.is-recommended { background: #fff5eb; border-color: #d8a888; }
+.pricing-plan:last-child { border-top-color: var(--apricot); }
+.is-login .login-card, .landing-registration .landing-login {
+  background: white;
+  color: #32251d;
+  border: 1px solid #dcc8b5;
+  border-radius: 22px;
+  box-shadow: 0 12px 40px -22px #69402342;
+}
+.is-login .acts .btn, .landing-registration .acts .btn {
+  background: #984620;
+  color: white;
+  border-radius: 100px;
+}
+.is-login .site-header .nav, .landing-registration .landing-nav { border-radius: 24px; }
+@media (max-width: 860px) {
+  body[data-shell] .cm-content-tabs { width: 100%; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .landing-registration .landing-nav, .is-login .site-header .nav,
+  body[data-shell] .rail, body[data-shell] .studio-menu-content,
+  body[data-shell] .ui-mobile-bar, body[data-shell] .cm-content-tabs {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: currentColor;
+  }
+}
+
+body[data-shell], .app-shell, .is-login, .landing-registration, body:has(> .public-header) {
+  accent-color: var(--accent, #a34812);
+}
+.is-login :focus-visible, .landing-registration :focus-visible, body:has(> .public-header) :focus-visible {
+  outline-color: #984620;
+}
+body[data-shell] dialog::backdrop, .app-shell dialog::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

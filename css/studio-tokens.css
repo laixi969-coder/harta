@@ -1,29 +1,29 @@
 :root,[data-theme="light"]{
-  --font-ui:"Source Han Sans SC","PingFang SC",Inter,"Microsoft YaHei",sans-serif;
+  --font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
   --font-display:var(--font-ui);
   --font-meta:"SFMono-Regular",ui-monospace,Consolas,"Liberation Mono",monospace;
   --ease:cubic-bezier(.22,1,.36,1);
-  --page:#e8edf2;--wash:#e8edf2;--bg:#f6f7f5;--zone:#ecf0f3;--panel-2:#dde3e9;
-  --ink-1:#121416;--ink-2:#3c434a;--ink-3:#57626c;--border:rgba(18,20,22,.1);--rule:rgba(18,20,22,.18);
-  --accent:#f04b36;--accent-ink:#a82e1f;--accent-2:#1749d2;--accent-3:#f04b36;--accent-soft:rgba(240,75,54,.12);--on-accent:#151312;
-  --construction-blue:#1749d2;--on-blue:#f5f6f4;--film:#121413;--on-ink:#f5f6f4;
-  --studio-content:var(--construction-blue);--studio-content-ink:#1440b8;--studio-content-soft:rgba(23,73,210,.1);--studio-content-on:var(--on-blue);
+  --page:#faf6ef;--wash:#faf6ef;--bg:#fffdf9;--zone:#f7f1e8;--panel-2:#ede3d6;
+  --ink-1:#2b211a;--ink-2:#514237;--ink-3:#716052;--border:rgba(18,20,22,.1);--rule:rgba(18,20,22,.18);
+  --accent:#a34812;--accent-ink:#84390f;--accent-2:#82552b;--accent-3:#a34812;--accent-soft:rgba(180,85,24,.12);--on-accent:#ffffff;
+  --construction-blue:#82552b;--on-blue:#f5f6f4;--film:#121413;--on-ink:#f5f6f4;
+  --studio-content:var(--construction-blue);--studio-content-ink:#72471f;--studio-content-soft:rgba(154,100,45,.1);--studio-content-on:var(--on-blue);
   --rail:var(--bg);--rail-ink:var(--ink-2);--rail-ink-active:var(--ink-1);
   --control-bg:#ffffff;--control-ink:var(--ink-1);--control-border:rgba(18,20,22,.22);--control-border-hover:rgba(18,20,22,.38);
   --feature-bg:var(--zone);--feature-ink:var(--ink-1);
   --block-orange:var(--accent);--block-ink:var(--on-accent);--block-purple:var(--panel-2);--block-light:var(--ink-1);--block-ice:var(--studio-content-soft);--block-sage:var(--accent-soft);
-  --ui-brand:var(--accent);--ui-brand-hover:#fa5e4a;--ui-brand-soft:var(--accent-soft);--ui-surface:var(--bg);--ui-ink:var(--ink-1);--ui-muted:var(--ink-3);--ui-border:var(--border);--ui-radius:4px;
+  --ui-brand:var(--accent);--ui-brand-hover:#84390f;--ui-brand-soft:var(--accent-soft);--ui-surface:var(--bg);--ui-ink:var(--ink-1);--ui-muted:var(--ink-3);--ui-border:var(--border);--ui-radius:10px;
   --up:#1c6b47;--down:#b32c3b;--warn:#825714;
   --shadow:0 1px 2px rgba(18,20,22,.04),0 8px 20px -12px rgba(18,20,22,.08);--paper-shadow:var(--shadow);
-  --r:4px;--r-sm:4px;--r-xs:2px;--r-lg:8px;
+  --r:10px;--r-sm:8px;--r-xs:6px;--r-lg:18px;
 }
 [data-theme="dark"]{
-  --page:#141310;--wash:#141310;--bg:#1e1c18;--zone:#24211c;--panel-2:#2c2822;
-  --ink-1:#f0ede6;--ink-2:#c4bcb0;--ink-3:#9c9489;--border:rgba(240,237,230,.1);--rule:rgba(240,237,230,.18);
-  --accent:#f26745;--accent-ink:#ff8b70;--accent-2:#83a0ff;--accent-3:#f26745;--accent-soft:rgba(242,103,69,.14);--on-accent:#1b1511;
-  --construction-blue:#83a0ff;--on-blue:#121727;--film:#0d0d0b;--on-ink:#f0ede6;
-  --studio-content:var(--construction-blue);--studio-content-ink:#9ab2ff;--studio-content-soft:rgba(131,160,255,.13);--studio-content-on:var(--on-blue);
-  --rail:#181613;--control-bg:#161511;--control-border:rgba(240,237,230,.2);--control-border-hover:rgba(240,237,230,.34);--ui-brand-hover:#ff7f60;
+  --page:#191715;--wash:#191715;--bg:#24211e;--zone:#302b26;--panel-2:#3a342e;
+  --ink-1:#f8f2e9;--ink-2:#dfd5c9;--ink-3:#bdb1a3;--border:rgba(240,237,230,.1);--rule:rgba(240,237,230,.18);
+  --accent:#f6a663;--accent-ink:#ffc692;--accent-2:#df927a;--accent-3:#f6a663;--accent-soft:rgba(246,166,99,.14);--on-accent:#1b1511;
+  --construction-blue:#df927a;--on-blue:#241a16;--film:#0d0d0b;--on-ink:#faf6ef;
+  --studio-content:var(--construction-blue);--studio-content-ink:#efb5a1;--studio-content-soft:rgba(223,146,122,.13);--studio-content-on:var(--on-blue);
+  --rail:#24211e;--control-bg:#1e1b18;--control-border:rgba(240,237,230,.2);--control-border-hover:rgba(240,237,230,.34);--ui-brand-hover:#ffc692;
   --up:#6bd19c;--down:#ff9aa4;--warn:#e8bd72;
   --shadow:0 1px 2px rgba(0,0,0,.28);--paper-shadow:var(--shadow);
 }

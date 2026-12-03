@@ -6,6 +6,7 @@ import './styles.css';
 import '../../../css/ui-foundation.css';
 import '../../../css/studio-tokens.css';
 import './studio-theme.css';
+import '../../../css/liquid-glass.css';
 // Same-origin embedded workspace follows the host theme without resetting work.
 if(window.parent!==window){
   const host=window.parent.document.documentElement;

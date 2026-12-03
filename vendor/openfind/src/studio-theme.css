@@ -1,14 +1,13 @@
-/* Shared Harta surfaces — Darkroom × Constructivist Print (Red & Blue Preserved) */
+/* Shared Harta workspace surfaces */
 :root{
   font-family:var(--font-ui);background:var(--page);color:var(--ink-1);
   --muted:var(--ink-3);--ink:var(--ink-1);--accent-dark:var(--ui-brand-hover);--green:var(--up);
-  --r:4px;--r-sm:4px;--r-xs:2px;
   --shadow:0 1px 2px color-mix(in srgb,var(--ink-1) 6%,transparent);
 }
 .app-shell,.main-shell{background:var(--page)}
 .embedded .main-content{padding:20px 0}
 
-/* Constructivist buttons (vermilion primary + quiet neutral ghost) */
+/* Primary and secondary controls */
 .btn{border-radius:var(--r);min-height:40px;font-weight:500;transition:background-color 150ms cubic-bezier(.22,1,.36,1),border-color 150ms cubic-bezier(.22,1,.36,1),color 150ms cubic-bezier(.22,1,.36,1),transform 120ms cubic-bezier(.22,1,.36,1)}
 .btn:active:not(:disabled){transform:scale(.985)}
 .btn.primary,.btn.primary:hover:not(:disabled){background:var(--accent);border-color:var(--accent);color:var(--on-accent)}

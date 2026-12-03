@@ -48,6 +48,9 @@ if (landscapeToggle) {
     landscapeToggle.title = reduced.matches ? '系统已启用减少动态效果' : '';
   };
   landscapeToggle.addEventListener('click', () => { paused = !paused; updateLandscape(); });
-  reduced.addEventListener('change', () => { paused = reduced.matches; updateLandscape(); });
+  reduced.addEventListener('change', () => {
+    if (reduced.matches) paused = true;
+    updateLandscape();
+  });
   updateLandscape();
 }
