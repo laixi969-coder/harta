@@ -7,7 +7,7 @@ node deploy/native/install.mjs
 node deploy/native/start.mjs
 ```
 
-启动脚本注册当前用户的三个 LaunchAgent，登录后自动运行，退出终端不停止。Harta 为 http://127.0.0.1:5173，SearXNG 为 http://127.0.0.1:8080，RSSHub 为 http://127.0.0.1:1200。辅助服务仅监听本机。依赖初次启动需要数秒；在 Harta 设置中测试真实数据连接。
+启动脚本注册当前用户的三个 LaunchAgent，登录后自动运行，退出终端不停止。Harta 为 http://127.0.0.1:5173，SearXNG 为 http://127.0.0.1:8080，RSSHub 为 http://127.0.0.1:1200。辅助服务仅监听本机。依赖初次启动需要数秒；在 Harta 运营后台的「模型与数据源」中测试真实数据连接。
 
 - SearXNG：Google、Bing、Brave、DuckDuckGo 聚合搜索，JSON 接口；上游可能限流或无结果。
 - Crawl4AI：按需启动独立 Python 进程，用 Google Chrome 读取前两个公开来源。失败退回基础网页读取器，证据标记区分两种方式。读取公开 5118 首页不等于获得付费关键词数据。

@@ -1,3 +1,4 @@
+import { frontendStore, frontendFile, clientPages, isAsset, versionPattern } from './lib/frontend-files.mjs';
 import {observationAction} from './lib/problem-observation.mjs';
 import {topicBoardAction} from './lib/topic-board.mjs';
 import {benchmarkGroupAction} from './lib/benchmark-groups.mjs';
@@ -126,6 +127,29 @@ const requestLimits = createRateLimiter();
 const expensiveRequests = createConcurrencyGuard();
 const PUBLIC_ORIGIN = process.env.HARTA_PUBLIC_ORIGIN || '';
 const publicSite = createPublicSite({ root: ROOT, publicOrigin: PUBLIC_ORIGIN });
+const ADMIN_ORIGIN = process.env.HARTA_ADMIN_ORIGIN ? new URL(process.env.HARTA_ADMIN_ORIGIN).origin : '';
+const adminHost = ADMIN_ORIGIN && new URL(ADMIN_ORIGIN).host;
+if (adminHost && PUBLIC_ORIGIN && new URL(ADMIN_ORIGIN).hostname === new URL(PUBLIC_ORIGIN).hostname) {
+  throw new Error('运营后台独立域名必须与客户端域名不同');
+}
+const releases = process.env.HARTA_FRONTEND_RELEASES;
+const frontends = frontendStore(ROOT, releases);
+let publicSnapshot;
+function publishedDocument(root, pathname) {
+  if (!publicSnapshot || publicSnapshot.root !== root) {
+    const { pages, publicOrigin } = JSON.parse(fs.readFileSync(path.join(root, 'public-pages.json'), 'utf8'));
+    if (publicOrigin !== PUBLIC_ORIGIN) throw new Error('客户端构建域名与服务配置不匹配');
+    publicSnapshot = { root, pages };
+  }
+  return Object.hasOwn(publicSnapshot.pages, pathname) ? publicSnapshot.pages[pathname] : null;
+}
+
+// Legacy clients keep using the original paths during a staged rollout or rollback.
+const adminRoutes = new Set([
+  'users', 'users/reset', 'users/activation', 'whitelist', 'audit', 'overview',
+  'research-config', 'research-test', 'image-model', 'llm', 'llm/add', 'llm/remove',
+  'llm/active', 'llm/model', 'llm/reorder', 'llm/sync', 'llm/test', 'llm/test-vision',
+]);
 // Trust only a loopback reverse proxy explicitly configured to overwrite X-Real-IP.
 const TRUST_PROXY = process.env.HARTA_TRUST_PROXY === 'loopback';
 function rateLimit(req, key, max, windowMs, identity) {
@@ -217,40 +241,7 @@ const TYPES = {
   ".md": "text/markdown; charset=utf-8",
 };
 
-const ALLOW_FILES = new Set([
-  "/login.html",
-  "/register.html",
-  "/index.html",
-  "/pack.html",
-  "/pack-bochi.html",
-  "/pack-chengmei.html",
-]);
-const ALLOW_DIRS = ["/css/", "/js/", "/images/"];
-
-function safeFile(urlPath) {
-  let clean;
-  try { clean = decodeURIComponent(urlPath.split("?")[0]); } catch { return null; }
-  if (clean === "/") clean = "/index.html";
-  if (clean.includes("..") || clean.includes("\0") || clean.split('/').some(part => part.startsWith('.'))) return null;
-  const allowed =
-    ALLOW_FILES.has(clean) || ALLOW_DIRS.some((dir) => clean.startsWith(dir));
-  if (!allowed) return null;
-  const abs = path.normalize(path.join(ROOT, clean));
-  if (!abs.startsWith(ROOT + path.sep) && abs !== ROOT) return null;
-  // Public directories must never expose symlinked data or source/config backups.
-  const ext = path.extname(abs).toLowerCase();
-  if (!['.html', '.css', '.js', '.mjs', '.jpg', '.jpeg', '.png', '.webp', '.svg', '.ico', '.woff', '.woff2'].includes(ext)) return null;
-  try {
-    const real = fs.realpathSync(abs);
-    if (!real.startsWith(ROOT + path.sep)) return null;
-    const relative = '/' + path.relative(ROOT, real).split(path.sep).join('/');
-    if (!ALLOW_FILES.has(relative) && !ALLOW_DIRS.some(dir => relative.startsWith(dir))) return null;
-    if (relative.split('/').some(part => part.startsWith('.'))) return null;
-    return real;
-  } catch { return null; }
-}
-
-async function handleApi(req, res, url) {
+async function handleApi(req, res, url, origin) {
   const reportAccess = url.pathname.match(/^\/api\/reports\/([^/]+)\/(share|preview)$/);
   if (reportAccess) {
     const user = requireUser(req, res); if (!user) return;
@@ -485,6 +476,7 @@ async function handleApi(req, res, url) {
     }
     const result = loginOrBootstrap(body.email, body.password);
     if (result.error) return json(res, result.status || 400, { error: result.error }, result.retryAfter ? { "retry-after": String(result.retryAfter) } : {});
+    if ((body.admin === true || (ADMIN_ORIGIN && origin === ADMIN_ORIGIN)) && !isAdmin(result.user)) return json(res, 403, { error: '需要管理员账号' });
     recordAudit(result.user.email, 'user.login', result.user.email);
     const sid = createSession(result.user);
     return json(
@@ -492,7 +484,7 @@ async function handleApi(req, res, url) {
       200,
       { ...result.user, isAdmin: isAdmin(result.user), bootstrapped: result.bootstrapped },
       {
-        "set-cookie": sessionCookie(sid, req, PUBLIC_ORIGIN),
+        "set-cookie": sessionCookie(sid, req, origin),
       },
     );
   }
@@ -511,7 +503,7 @@ async function handleApi(req, res, url) {
       200,
       { ...result.user, isAdmin: false },
       {
-        "set-cookie": sessionCookie(sid, req, PUBLIC_ORIGIN),
+        "set-cookie": sessionCookie(sid, req, origin),
       },
     );
   }
@@ -525,7 +517,7 @@ async function handleApi(req, res, url) {
     if (result.error) return json(res, result.status || 400, { error: result.error }, result.retryAfter ? { "retry-after": String(result.retryAfter) } : {});
     recordAudit(user.email, 'user.password-change', user.email);
     const sid = createSession(user);
-    return json(res, 200, { ok: true }, { "set-cookie": sessionCookie(sid, req, PUBLIC_ORIGIN) });
+    return json(res, 200, { ok: true }, { "set-cookie": sessionCookie(sid, req, origin) });
   }
 
   if (req.method === "GET" && url.pathname === "/api/hunts") {
@@ -1138,7 +1130,7 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && url.pathname === "/api/logout") {
     const sid = parseCookies(req.headers.cookie).harta_sid;
     if (sid) destroySession(sid);
-    return json(res, 200, { ok: true }, { "set-cookie": sessionCookie("", req, PUBLIC_ORIGIN) });
+    return json(res, 200, { ok: true }, { "set-cookie": sessionCookie("", req, origin) });
   }
 
   if(req.method==='POST' && url.pathname==='/api/opening-requests'){
@@ -1340,14 +1332,26 @@ const server = http.createServer(async (req, res) => {
   if (maintenance) return json(res,503,{error:"正在备份，请稍后重试"},{"retry-after":"30"});
   activeRequests++;
   try {
-    if (!validHost(req, { publicOrigin: PUBLIC_ORIGIN, port: PORT })) return json(res, 421, { error: "访问地址不正确" });
+    const onAdminHost = Boolean(adminHost && req.headers.host?.toLowerCase() === adminHost);
+    const origin = onAdminHost ? ADMIN_ORIGIN : PUBLIC_ORIGIN;
+    if (!onAdminHost && !validHost(req, { publicOrigin: PUBLIC_ORIGIN, port: PORT })) return json(res, 421, { error: "访问地址不正确" });
     const url = new URL(req.url || "/", `http://${req.headers.host}`);
-    try { decodeURIComponent(url.pathname); } catch { return json(res, 400, { error: "访问地址格式不正确" }); }
+    let name;
+    try { name = decodeURIComponent(url.pathname); } catch { return json(res, 400, { error: "访问地址格式不正确" }); }
     if (url.pathname.startsWith("/api/")) {
       if (!rateLimit(req, "api", 240, 60 * 1000)) {
         return json(res, 429, { error: "请求太频繁，请等一会儿再试" }, { "retry-after": String(req.rateRetryAfter) });
       }
-      if (!url.pathname.startsWith('/api/connector/') && !sameOriginMutation(req, PUBLIC_ORIGIN)) return json(res, 403, { error: "请从 Harta 页面提交操作" });
+      if (onAdminHost && !url.pathname.startsWith('/api/admin/') && !['/api/me', '/api/login', '/api/logout'].includes(url.pathname)) {
+        return json(res, 404, { error: '没有这个接口' });
+      }
+      if (url.pathname.startsWith('/api/admin/')) {
+        if (!requireAdmin(req, res)) return;
+        const name = url.pathname.slice('/api/admin/'.length);
+        if (adminRoutes.has(name)) url.pathname = '/api/' + name;
+        else if (name !== 'operations') return json(res, 404, { error: '没有这个接口' });
+      }
+      if (!url.pathname.startsWith('/api/connector/') && !sameOriginMutation(req, origin)) return json(res, 403, { error: "请从 Harta 页面提交操作" });
       const expensive = (req.method === 'POST' && EXPENSIVE_ROUTES.has(url.pathname)) || (req.method === 'GET' && /^\/api\/reports\/[^/]+\/export\//.test(url.pathname));
       const startsJob = req.method === 'POST' && JOB_ROUTES.has(url.pathname);
       let release;
@@ -1358,7 +1362,7 @@ const server = http.createServer(async (req, res) => {
         release = expensiveRequests.acquire(user.email);
         if (!release) return json(res, 429, { error: "已有任务正在处理，请完成后再试" }, { 'retry-after': '10' });
       }
-      try { await withModelAccount(currentUser(req)?.email || 'unauthenticated', () => handleApi(req, res, url)); } finally { release?.(); }
+      try { await withModelAccount(currentUser(req)?.email || 'unauthenticated', () => handleApi(req, res, url, origin)); } finally { release?.(); }
       return;
     }
     // A full workspace loads many local modules. Keep their budget separate
@@ -1373,30 +1377,45 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, { error: "这个地址只支持读取" }, { allow: 'GET, HEAD' });
-    if (url.pathname === '/admin' || url.pathname === '/admin/') {
-      const user = currentUser(req);
-      if (!user) {
-        res.writeHead(302, securityHeaders({ location: '/login.html?next=admin#login', vary: 'Cookie' }));
-        return res.end();
-      }
-      if (!isAdmin(user)) return json(res, 403, { error: '只有超级管理员可以查看运营看板' });
-      if (url.pathname.endsWith('/')) {
-        res.writeHead(302, securityHeaders({ location: '/admin' + url.search, vary: 'Cookie' }));
-        return res.end();
-      }
+    const adminHome = ['/admin', '/admin/'].includes(name) || (onAdminHost && name === '/');
+    const adminLogin = name === '/admin/login';
+    if (name === '/login.html' && url.searchParams.get('next') === 'admin') {
+      res.writeHead(302, securityHeaders({ location: ADMIN_ORIGIN + '/admin/login' }));
+      return res.end();
     }
-    const publicDocument = publicSite.resolve(url.pathname);
-    if (publicDocument) {
-      if (publicDocument.redirect) {
-        res.writeHead(308, securityHeaders({ location: publicDocument.redirect + url.search }));
+    let file, versioned = false, adminFile = false;
+    if (adminHome || adminLogin) {
+      if (ADMIN_ORIGIN && !onAdminHost) {
+        res.writeHead(302, securityHeaders({ location: ADMIN_ORIGIN + (adminLogin ? '/admin/login' : '/admin') + url.search }));
         return res.end();
       }
-      res.writeHead(200, securityHeaders({
-        ...publicSite.headers,
-        ...publicDocument.headers,
-        'content-type': publicDocument.type,
-      }));
-      return res.end(req.method === 'HEAD' ? undefined : publicDocument.body);
+      if (adminHome) {
+        const user = currentUser(req);
+        if (!user) {
+          res.writeHead(302, securityHeaders({ location: '/admin/login', vary: 'Cookie' }));
+          return res.end();
+        }
+        if (!isAdmin(user)) return json(res, 403, { error: '需要管理员账号' });
+      }
+      adminFile = true;
+      file = frontendFile(frontends.root('admin'), adminLogin ? 'login.html' : 'index.html');
+      if (!file) return json(res, 503, { error: '运营后台尚未发布' });
+    } else if (name.startsWith('/_ui/') || name.startsWith('/admin-assets/')) {
+      let app, version, asset;
+      if (name.startsWith('/_ui/')) {
+        const match = name.match(/^\/_ui\/(admin|client)\/([^/]+)\/(.+)$/);
+        if (!match || !versionPattern.test(match[2])) return json(res, 404, { error: '找不到资源' });
+        [, app, version, asset] = match;
+        versioned = true;
+      } else {
+        app = 'admin';
+        asset = name.slice('/admin-assets/'.length);
+      }
+      adminFile = app === 'admin';
+      if (!ADMIN_ORIGIN || onAdminHost === adminFile) file = frontends.asset(app, asset, version);
+      if (!file) return json(res, 404, { error: '找不到资源' });
+    } else if (onAdminHost) {
+      return json(res, 404, { error: '找不到页面' });
     }
     // 甲方那一页：不进后台，只凭链接。链接不对就是 404，不提示"存在但没权限"。
     if (url.pathname.startsWith("/p/")) {
@@ -1422,29 +1441,47 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (url.pathname === "/index.html" || url.pathname === "/") {
-      const user = currentUser(req);
-      if (!user) {
-        if (url.pathname === '/index.html') {
-          res.writeHead(302, securityHeaders({ location: '/' + url.search, vary: 'Cookie' }));
-          return res.end();
-        }
-        res.writeHead(200, securityHeaders({ ...publicSite.headers, 'content-type': 'text/html; charset=utf-8' }));
-        return res.end(req.method === 'HEAD' ? undefined : publicSite.landing());
+    // Resolve a release once per request, so a concurrent switch cannot mix files.
+    const clientRoot = file ? null : frontends.root('client');
+    if (!file) {
+      if (!clientRoot) return json(res, 503, { error: '客户端尚未发布' });
+      const home = name === '/' || name === '/index.html';
+      const visitorHome = home && !currentUser(req);
+      if (visitorHome && name === '/index.html') {
+        res.writeHead(302, securityHeaders({ location: '/' + url.search, vary: 'Cookie' }));
+        return res.end();
+      }
+      let doc;
+      if (!home || visitorHome) {
+        if (clientRoot !== ROOT) doc = publishedDocument(clientRoot, visitorHome ? '/' : name);
+        else doc = visitorHome ? { body: publicSite.landing(), type: 'text/html; charset=utf-8' } : publicSite.resolve(name);
+      }
+      if (doc?.redirect) {
+        res.writeHead(308, securityHeaders({ location: doc.redirect + url.search }));
+        return res.end();
+      }
+      if (doc) {
+        res.writeHead(200, securityHeaders({ ...publicSite.headers, ...doc.headers, 'content-type': doc.type }));
+        return res.end(req.method === 'HEAD' ? undefined : doc.body);
       }
     }
     if (url.pathname === '/openfind' || url.pathname === '/openfind/') {
       const user = currentUser(req);
       if (!user) { res.writeHead(302, { location: '/login.html', ...securityHeaders() }); return res.end(); }
       if (!readWorkspace(user.email).customers.some(c => c.id === url.searchParams.get('customerId'))) return json(res, 404, { error: '请先在 Harta 中选择业务，再打开获客工作区' });
+      const version = url.searchParams.get('uiVersion');
+      if (version && !versionPattern.test(version)) return json(res, 404, { error: '找不到客户端版本' });
+      const html = frontendFile(version ? frontends.root('client', version) : clientRoot, 'js/openfind-app/index.html');
+      if (!html) return json(res, 503, { error: 'Harta 获客工作区尚未构建，请完成构建后重启服务' });
       await openFind.endpoint(user.email, url.searchParams.get('customerId'), { activate: true });
-      const html = path.join(ROOT, 'js/openfind-app/index.html');
-      if (!fs.existsSync(html)) return json(res, 503, { error: 'Harta 获客工作区尚未构建，请完成构建后重启服务' });
       res.writeHead(200, securityHeaders({ 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "base-uri 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'self'" }));
-      return res.end(fs.readFileSync(html));
+      return res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(html));
     }
-    const file = safeFile(url.pathname === '/admin' ? '/index.html' : url.pathname);
-    if (!file || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    if (!file) {
+      const relative = name === '/' ? 'index.html' : name.slice(1);
+      if (clientPages.includes(relative) || isAsset(relative)) file = frontendFile(clientRoot, relative);
+    }
+    if (!file) {
       res.writeHead(404, { "content-type": "text/plain; charset=utf-8", ...securityHeaders() });
       res.end("找不到");
       return;
@@ -1452,8 +1489,8 @@ const server = http.createServer(async (req, res) => {
     const ext = path.extname(file);
     const stat = fs.statSync(file);
     // Assets without content hashes must revalidate, so deployments cannot retain stale scripts/images.
-    const cache = ext === '.html' ? 'private, no-store' : 'no-cache';
-    const assetHeaders = ['.jpg', '.jpeg', '.png', '.webp', '.svg', '.ico'].includes(ext) && publicSite.indexable
+    const cache = ext === '.html' ? 'private, no-store' : versioned ? 'public, max-age=31536000, immutable' : 'no-cache';
+    const assetHeaders = ['.jpg', '.jpeg', '.png', '.webp', '.svg', '.ico'].includes(ext) && publicSite.indexable && !adminFile
       ? { 'x-robots-tag': 'index, follow, max-image-preview:large' } : {};
     const etag = `W/"${stat.size.toString(16)}-${stat.mtimeMs.toString(16)}"`;
     const modified = stat.mtime.toUTCString();

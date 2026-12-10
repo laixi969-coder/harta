@@ -12,7 +12,7 @@ import {writeWorkspace} from '../lib/workspace.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url)),dir=fs.mkdtempSync(path.join(os.tmpdir(),'harta-security-ui-'));
 let server,browser;
 try {
-  for(const item of ['index.html','login.html','register.html','css','js','images','vendor'])fs.cpSync(path.join(root,item),path.join(dir,item),{recursive:true});
+  for(const item of ['index.html','login.html','register.html','admin','css','js','images','vendor'])fs.cpSync(path.join(root,item),path.join(dir,item),{recursive:true});
   fs.symlinkSync(path.join(root,'fonts'),path.join(dir,'fonts'));
   process.chdir(dir);
   writeWorkspace('66445039@qq.com',{seedVersion:999,customers:[{id:'c1',name:'安全回归客户',hunt:'家装',city:'杭州',track:'拓新',pitch:'厨房翻新',packs:[{id:'p1',tier:'侦察档',title:'需求核对',questions:[{ask:'希望调整哪些空间？',why:'核对范围'}],battlefields:[],copies:{},shells:{},gaps:[],next:[]}],drops:[]}],usingId:'c1'});
@@ -64,9 +64,7 @@ try {
   assert.equal(await page.locator('#material-external-consent').isChecked(),false);
   const originalBase = 'https://model-a.example.test/v1', nextBase = 'https://model-b.example.test/v1';
   assert.equal((await context.request.post(origin+'/api/llm', {data:{id:'custom',baseUrl:originalBase,apiKey:'fixture-first-key'}})).status(),200);
-  await page.reload();
-  if (!await page.locator('[data-nav=settings]').isVisible()) await page.locator('.rail-more > summary').click();
-  await page.locator('[data-nav=settings]').click();
+  await page.goto(origin + '/admin#models');
   const fold = page.locator('[data-llm-fold=custom]');
   await fold.waitFor({state:'visible'});
   if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
@@ -76,7 +74,7 @@ try {
   await rekey.getByLabel('新地址的 API Key').fill('fixture-second-key');
   const before = await (await context.request.get(origin+'/api/llm')).json();
   assert.equal(before.providers.custom.baseUrl, originalBase);
-  const saved = page.waitForResponse(r => r.url() === origin+'/api/llm' && r.request().method() === 'POST');
+  const saved = page.waitForResponse(r => r.url() === origin+'/api/admin/llm' && r.request().method() === 'POST');
   await rekey.getByRole('button',{name:'保存地址和密钥'}).click();
   assert.equal((await saved).status(),200);
   const after = await (await context.request.get(origin+'/api/llm')).json();

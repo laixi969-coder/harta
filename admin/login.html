@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>登录运营后台 · Harta</title>
+  <link rel="stylesheet" href="/admin-assets/css/app.css">
+  <link rel="stylesheet" href="/admin-assets/css/admin.css">
+</head>
+<body>
+  <main class="admin-login"><form class="card form" id="login" method="post" action="/api/login">
+    <h1>登录运营后台</h1>
+    <label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required>
+    <label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+    <p role="alert" id="error"></p>
+    <button class="btn" type="submit">登录</button>
+  </form></main>
+  <script type="module" src="/admin-assets/js/login.js"></script>
+</body>
+</html>

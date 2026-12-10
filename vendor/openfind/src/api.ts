@@ -5,7 +5,7 @@ export const apiUrl = (path: string) => '/api/openfind/workbench/' + encodeURICo
 export function mediaUrl(url: string) {
   if (!url) return undefined;
   if (/^data:image\/(png|jpeg|webp|gif);base64,/.test(url)) return url;
-  if (/^\/assets\/[\w.-]+$/.test(url)) return '/js/openfind-app' + url;
+  if (/^\/assets\/[\w.-]+$/.test(url)) return import.meta.env.OPENFIND_ASSET_ROOT + url;
   if (/^\/api\/media\/[a-f0-9-]+\.(mp4|webm|mov)$/.test(url)) return apiUrl(url.slice(4));
   if (/^https?:\/\//.test(url)) return apiUrl('/media/remote?url=' + encodeURIComponent(url));
   return undefined;

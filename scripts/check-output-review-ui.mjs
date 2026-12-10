@@ -15,7 +15,7 @@ const root=fileURLToPath(new URL('..',import.meta.url)),dir=fs.mkdtempSync(path.
 const fixture='scoped-opening@example.invalid',password='review-fixture-password';
 let server,browser;
 try{
-  for(const item of ['index.html','login.html','register.html','css','js','images','fonts','vendor'])fs.cpSync(path.join(root,item),path.join(dir,item),{recursive:true});
+  for(const item of ['index.html','login.html','register.html','admin','css','js','images','fonts','vendor'])fs.cpSync(path.join(root,item),path.join(dir,item),{recursive:true});
   process.chdir(dir);
   writeWorkspace(ADMIN_EMAIL,{seedVersion:999,usingId:'music',customers:[{id:'music',name:'小提琴工作室',pitch:'小提琴启蒙',hunt:'音乐教育',city:'杭州',track:'存量',drops:[],packs:[]}],
     acquisition:{products:[{id:'vp',customerId:'music',name:'儿童小提琴',status:'active',revision:1}]}});
@@ -65,7 +65,7 @@ try{
   const savedFilm=page.locator('#content-radar article').filter({hasText:'纸卡分两次揭晓'});await savedFilm.getByRole('button',{name:'参考此作品'}).click();
   await page.locator('#cm-content-scope [data-cm-form=generate]').waitFor();await page.waitForFunction(()=>document.querySelectorAll('#cm-content-scope [name=referenceWorkIds]:checked').length===1);
   assert.equal(await page.locator('#cm-content-scope [name=creationFormat]').inputValue(),'video');assert.equal(await page.locator('#cm-content-scope [name=referenceWorkIds]:checked').count(),1);
-  await page.locator('[data-nav=settings]').first().click();const admin=page.locator('#whitelist-card');if(!await admin.evaluate(e=>e.open))await admin.locator(':scope > summary').click();
+  await page.goto(origin+'/admin#accounts');const admin=page.locator('#whitelist-card');if(!await admin.evaluate(e=>e.open))await admin.locator(':scope > summary').click();
   await page.locator('[data-opening]').click();await page.locator('#activation-result input').waitFor();const after=await users();assert.ok(after.whitelist.includes(fixture));assert.equal(after.openingRequests.length,0);
   const code=await page.locator('#activation-result input').inputValue();
   const visitor=await browser.newContext({extraHTTPHeaders:{origin}}),registration=await visitor.newPage();

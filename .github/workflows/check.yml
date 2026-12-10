@@ -13,6 +13,7 @@ jobs:
       - run: npm run check
       - run: git diff --exit-code -- js/openfind-app
       - run: npx playwright-core install --with-deps chromium
+      - run: npm run test:frontend-release-ui
       - run: node scripts/check-openfind-manual-api-ui.mjs
       - run: node scripts/check-commerce-ui.mjs
       - run: node scripts/check-security-ui.mjs

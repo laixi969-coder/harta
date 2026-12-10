@@ -252,7 +252,7 @@ function userPanel() {
       { name:'待重设激活', value:access.reset }, { name:'已停用', value:access.disabled },
     ], '个账号')),
     card('业务建档', '当前快照 · 普通成员工作区', bars([{name:'有业务档案的账号',value:a.withBusiness},{name:'已建业务档案',value:a.businesses}], '个')),
-    card('待处理开通申请', '当前快照 · 按申请套餐', (plans.length ? bars(plans, '份') : empty('当前没有待处理申请')) + '<button type="button" class="btn ghost" data-nav="settings" data-ops-applications>查看开通名单</button>'),
+    card('待处理开通申请', '当前快照 · 按申请套餐', (plans.length ? bars(plans, '份') : empty('当前没有待处理申请')) + '<a class="btn ghost" href="#accounts" data-ops-applications>查看开通名单</a>'),
   ].join('');
 }
 function growthPanel() {

@@ -19,3 +19,6 @@ logs/
 
 # Python bytecode from native tooling
 __pycache__/
+
+# Independently built frontend releases
+.harta-releases/

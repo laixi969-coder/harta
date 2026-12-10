@@ -78,6 +78,8 @@ export function mountOpenFindWorkbench(business, customers) {
     dirty = false;
     if(frame) routeParams = {};
     const params = new URLSearchParams({customerId:business.id,...routeParams});
+    const release = new URL(import.meta.url).pathname.match(/^\/_ui\/client\/([^/]+)\//);
+    if (release) params.set('uiVersion', release[1]);
     host.innerHTML = `<header class="cm-openfind-heading"><h1>主动截流</h1><label>业务<select data-cm-business aria-label="当前业务"></select></label><details class="cm-acquisition-more"><summary class="btn ghost">更多操作</summary><div>${[['acquisition','批量采集'],['history','任务记录'],['inbox','平台私信'],['settings','平台账号']].map(([id,label])=>`<button type="button" class="btn ghost" data-acq-page="${id}">${label}</button>`).join('')}<button type="button" class="btn ghost" data-cm="go-prospecting-archive">历史资料与目标账号</button></div></details></header><nav class="cm-acquisition-flow" aria-label="主动获客流程">${[['discover','找作品'],['comments','看评论'],['leads','核实线索']].map(([id,label])=>`<button type="button" class="btn ghost" data-acq-page="${id}">${label}</button>`).join('')}<button type="button" class="btn ghost" data-cm="comment-insights">评论洞察</button><button type="button" class="btn ghost" data-cm="public-search">搜索公开摘要</button><button type="button" class="btn ghost" data-cm="import-needs">录入真实需求</button><button type="button" class="btn ghost" data-cm="go-conversations">客户跟进 →</button></nav>`;
     frame = document.createElement('iframe');
     frame.title = '获客内容'; frame.dataset.customer = business.id;

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url))), require = createRequire(root + '/package.json'), { chromium } = require('playwright-core');
 const bounded = (promise, label) => new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(label + ' timed out')), 20000); promise.then(v => { clearTimeout(timer); resolve(v); }, e => { clearTimeout(timer); reject(e); }); });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harta-production-e2e-'));
-for (const n of ['js', 'css', 'images', 'fonts'])
+for (const n of ['js', 'css', 'images', 'fonts', 'admin'])
     fs.cpSync(root + '/' + n, dir + '/' + n, { recursive: true });
 fs.copyFileSync(root + '/index.html', dir + '/index.html');
 fs.writeFileSync(dir + '/login.html', '<!doctype html><title>Test</title>');
@@ -55,22 +55,20 @@ try {
     page.on('pageerror', e => console.log('PAGE ERROR', e.message));
     await page.goto(origin + '/');
     await page.locator('#cm-workbench h1').waitFor();
-    await page.locator('[data-nav=settings]').click();
+    await page.goto(origin + '/admin#models');
     const imageSettings = page.locator('#image-model-settings');
     await imageSettings.locator(':scope > summary').click();
     await page.waitForFunction(() => Boolean(document.querySelector('#image-model-status')?.textContent));
     await imageSettings.locator('#image-model-request-mode').selectOption('minimal');
-    let imageConfigSaved = page.waitForResponse(r => r.url().endsWith('/api/image-model') && r.request().method() === 'POST');
+    let imageConfigSaved = page.waitForResponse(r => r.url().endsWith('/api/admin/image-model') && r.request().method() === 'POST');
     await imageSettings.locator('#image-model-save').click();
     if (!(await imageConfigSaved).ok())
         throw Error('image request mode save failed');
     await page.reload();
-    await page.locator('#cm-workbench h1').waitFor();
-    await page.locator('[data-nav=settings]').click();
     await page.locator('#image-model-settings > summary').click();
     await page.waitForFunction(() => document.querySelector('#image-model-request-mode')?.value === 'minimal');
     await page.locator('#image-model-request-mode').selectOption('auto');
-    imageConfigSaved = page.waitForResponse(r => r.url().endsWith('/api/image-model') && r.request().method() === 'POST');
+    imageConfigSaved = page.waitForResponse(r => r.url().endsWith('/api/admin/image-model') && r.request().method() === 'POST');
     await page.locator('#image-model-save').click();
     if (!(await imageConfigSaved).ok())
         throw Error('image request mode reset failed');
@@ -78,7 +76,7 @@ try {
     liveReminderSpace.contentStates = {};
     liveReminderPack.productionDrafts = { '小红书|0': { live: false, format: 'video', version: 1, fields: { script: '视频稿' } }, '小红书|0|live': { live: true, version: 1, fields: { title: '待核对直播', liveSchedule: '2001-01-01T10:00', liveOpen: '直播开场原稿' } } };
     writeWorkspace('66445039@qq.com', liveReminderSpace);
-    await page.reload();
+    await page.goto(origin);
     await page.locator('#cm-workbench h1').waitFor();
     await page.locator('[data-nav=workbench]').click();
     await page.getByRole('heading', { name: '直播计划已到：待核对直播' }).waitFor();
@@ -1292,11 +1290,12 @@ try {
         throw Error('generated post metrics carry-forward failed');
     await page.getByText('阅读 / 播放相对同口径基线：2.50 倍', { exact: false }).first().waitFor();
     await page.getByText('有效客资相对同口径基线：1.50 倍', { exact: false }).first().waitFor();
-    await page.locator('.rail-more > summary').click();
-    await page.locator('[data-nav=crew]').click();
-    await page.locator('#crew-members').getByText('66445039@qq.com').waitFor();
-    await page.locator('#crew-members').getByText('待回复联系人', { exact: false }).waitFor();
-    await page.locator('#crew-members').getByText('待回看作品', { exact: false }).waitFor();
+    const teamPage = await context.newPage();
+    await teamPage.goto(origin + '/admin#crew');
+    await teamPage.locator('#crew-members').getByText('66445039@qq.com').waitFor();
+    await teamPage.locator('#crew-members').getByText('待回复联系人', { exact: false }).waitFor();
+    await teamPage.locator('#crew-members').getByText('待回看作品', { exact: false }).waitFor();
+    await teamPage.close();
     await page.locator('[data-nav=content-home]').click();
     await page.locator('[data-content-tab=review]').click();
     const csvPublication = readWorkspace('66445039@qq.com').acquisition.publications.find(p => p.id === reviewPubId), csvGenerated = readWorkspace('66445039@qq.com').acquisition.publications.find(p => p.id === publication.id);
