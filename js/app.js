@@ -1,5 +1,6 @@
 import { openProductionEditor } from './growth-ui.js';
 import { creationIntentLabel } from './creation-intent.js';
+import { openOperationsDashboard } from './operations-dashboard.js';
 import { openCostSettings } from './cost-settings.js';
 import { initPlatformDataSettings, openPlatformDataSettings } from './platform-data-settings.js';
 import { openAcquisitionPage, acquisitionActiveSection, resumeAcquisitionRoute } from './openfind-workbench.js';
@@ -740,6 +741,12 @@ function addMaterialFiles(files) {
 function nav(view) {
   preserveCommerceDrafts();
   if(view==='account-review'){setContentWorkspaceTab('review');view='content-home';}
+  if (view === 'operations') {
+    void openOperationsDashboard();
+    if (location.pathname !== '/admin') history.replaceState(null, '', '/admin');
+  } else if (location.pathname === '/admin' || location.hash === '#operations') {
+    history.replaceState(null, '', '/' + location.search);
+  }
   if (view === 'crew') void loadCrew();
   if (view === 'settings') { void openPlatformDataSettings(); void openCostSettings(); }
   if (view === 'prospecting') { openAcquisitionPage('discover'); return; }
@@ -1910,6 +1917,13 @@ function bind() {
       if(navEl.dataset.nav==='acquisition'){openAcquisitionContext(usingCustomer()?.id||'','content');return;}
       if(navEl.dataset.nav==='content-home')setContentWorkspaceTab('library');
       nav(navEl.dataset.nav);
+      if (navEl.hasAttribute('data-ops-applications')) {
+        const accounts = document.getElementById('whitelist-card');
+        accounts.open = true;
+        accounts.querySelector('summary')?.focus();
+        accounts.scrollIntoView({ block: 'start' });
+        void loadUsers();
+      }
       if (navEl.tagName === "BUTTON" && navEl.dataset.nav === "customers") {
         document.getElementById("customer-create-panel").open = true;
         document.getElementById("customer-create").scrollIntoView({block: "start"});
@@ -2420,9 +2434,10 @@ async function boot() {
   applyTheme();
   document.getElementById("mast-date").textContent =
     new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" }).replace(/\//g, "-");
+  const loginPage = location.pathname === '/admin' ? '/login.html?next=admin#login' : '/login.html';
   const me = await fetch("/api/me");
   if (me.status === 401) {
-    location.href = "/login.html";
+    location.href = loginPage;
     return;
   }
   if (!me.ok) throw new Error(me.status===429?'请求过于频繁，请稍候再试。':'无法验证登录状态，请检查连接后重试。');
@@ -2464,7 +2479,7 @@ async function boot() {
   if (pf.ok) state.platformFields = (await pf.json()).fields || {};
 
   const space = await fetch("/api/workspace");
-  if (space.status === 401) { location.href = "/login.html"; return; }
+  if (space.status === 401) { location.href = loginPage; return; }
   if (!space.ok) throw new Error(space.status===429?"请求过于频繁，请稍候再试。":"无法读取工作台，请检查服务连接后重试。");
   state.workspace = await space.json();
   initPlatformDataSettings({getWorkspace:()=>state.workspace,getBusiness:()=>usingCustomer()?.id||''});
@@ -2478,7 +2493,8 @@ async function boot() {
   bind();
   refreshCharCounts();
   const connectionReturn = new URLSearchParams(location.search).get('platform_connection') === 'return';
-  nav(connectionReturn ? 'connections' : 'workbench');
+  const openingAdmin = user.canViewOperations && (location.pathname === '/admin' || location.hash === '#operations');
+  nav(connectionReturn ? 'connections' : openingAdmin ? 'operations' : 'workbench');
   if (connectionReturn) history.replaceState(null, '', '/');
   await resumeOpenFindHandoff();
   resumeAcquisitionRoute();
@@ -2493,13 +2509,14 @@ async function boot() {
     loadImageModel();
     loadUsers();
     loadAudit();
+    if (user.canViewOperations) document.getElementById("nav-operations").classList.remove("hidden");
     document.getElementById("nav-crew")?.classList.remove("hidden");
     loadCrew();
   }
   // 管理员首次完成预设密码验证。
   if (new URLSearchParams(location.search).get("first") === "1") {
     toast("首次登录完成。可以开始开通账号和配置工作台。");
-    history.replaceState(null, "", "/");
+    history.replaceState(null, "", location.pathname);
   }
 }
 

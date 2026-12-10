@@ -127,7 +127,8 @@
           (email.value ? document.getElementById("password") : email).focus();
           return;
         }
-        location.href = data.bootstrapped ? "/?first=1" : "/";
+        const destination = new URLSearchParams(location.search).get('next') === 'admin' ? '/admin' : '/';
+        location.href = destination + (data.bootstrapped ? '?first=1' : '');
       } catch {
         err.textContent = "网络不通，请再试";
         btn.disabled = false;

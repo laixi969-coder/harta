@@ -88,6 +88,7 @@ import { checkPack, hasHardBlock } from "./lib/check.mjs";
 import { receiveAndAnalyzeMaterials, updateMaterialAnalysis } from "./lib/materials.mjs";
 import { createPublicSite } from './lib/public-site.mjs';
 import { purgeExpiredContentRuns } from './lib/content-checkpoints.mjs';
+import { operationsDashboard, reportWindows } from './lib/operations-dashboard.mjs';
 import { readModelSpend, recordProviderStatement } from './lib/model-spend.mjs';
 
 const keywordImports = new Set();
@@ -459,7 +460,8 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/me") {
     const user = currentUser(req);
     if (!user) return json(res, 401, { error: "请先登录" });
-    return json(res, 200, { ...user, isAdmin: isAdmin(user) });
+    const admin = isAdmin(user);
+    return json(res, 200, { ...user, isAdmin: admin, canViewOperations: admin });
   }
   if (req.method === 'POST' && url.pathname === '/api/costs/statement') {
     const user=requireUser(req,res);
@@ -1158,6 +1160,14 @@ async function handleApi(req, res, url) {
     return json(res, 200, { month, months, entries: readAudit(month) });
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/admin/operations') {
+    if (!requireAdmin(req, res)) return;
+    const days = Number(url.searchParams.get('days') ?? 30);
+    if (!reportWindows.includes(days)) return json(res, 400, { error: '请选择 7、30 或 90 天' });
+    try { return json(res, 200, await operationsDashboard(days)); }
+    catch { return json(res, 503, { error: '运营数据暂时无法读取，请重试' }); }
+  }
+
   // 管理员只读团队概况；成员工作区仍保持隔离
   if (req.method === "GET" && url.pathname === "/api/overview") {
     if (!requireAdmin(req, res)) return;
@@ -1363,6 +1373,18 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, { error: "这个地址只支持读取" }, { allow: 'GET, HEAD' });
+    if (url.pathname === '/admin' || url.pathname === '/admin/') {
+      const user = currentUser(req);
+      if (!user) {
+        res.writeHead(302, securityHeaders({ location: '/login.html?next=admin#login', vary: 'Cookie' }));
+        return res.end();
+      }
+      if (!isAdmin(user)) return json(res, 403, { error: '只有超级管理员可以查看运营看板' });
+      if (url.pathname.endsWith('/')) {
+        res.writeHead(302, securityHeaders({ location: '/admin' + url.search, vary: 'Cookie' }));
+        return res.end();
+      }
+    }
     const publicDocument = publicSite.resolve(url.pathname);
     if (publicDocument) {
       if (publicDocument.redirect) {
@@ -1421,7 +1443,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, securityHeaders({ 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "base-uri 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'self'" }));
       return res.end(fs.readFileSync(html));
     }
-    const file = safeFile(url.pathname);
+    const file = safeFile(url.pathname === '/admin' ? '/index.html' : url.pathname);
     if (!file || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
       res.writeHead(404, { "content-type": "text/plain; charset=utf-8", ...securityHeaders() });
       res.end("找不到");

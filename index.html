@@ -29,6 +29,7 @@
   <link rel="stylesheet" href="css/axon-theme.css">
   <link rel="stylesheet" href="css/future-studio.css?v=20261203">
   <link rel="stylesheet" href="/css/liquid-glass.css">
+  <link rel="stylesheet" href="/css/operations.css">
 </head>
 <body data-shell="future-studio">
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -93,6 +94,7 @@
               <a href="#" id="nav-logout">退出登录</a>
             </div>
           </details>
+          <a href="/admin" data-nav="operations" id="nav-operations" class="hidden">管理后台</a>
           <a href="#" data-nav="settings"><svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>设置</a>
         </div>
       </nav>
@@ -508,6 +510,25 @@
           <div class="acts"><button class="btn" id="add-ledger" type="button">保存跟进</button></div>
         </article>
         <div id="ledger-body" class="ledger-feed" aria-label="跟进记录列表"></div>
+      </section>
+
+      <section class="hidden ops" data-view="operations" aria-labelledby="ops-title">
+        <header class="ops-header">
+          <div><h1 id="ops-title">运营看板</h1><p id="ops-period"></p></div>
+          <div class="ops-controls">
+            <label>统计周期<select id="ops-window"><option value="7">近 7 天</option><option value="30" selected>近 30 天</option><option value="90">近 90 天</option></select></label>
+            <button type="button" class="btn ghost" id="ops-refresh">刷新</button>
+          </div>
+        </header>
+        <p role="status" id="ops-status"></p>
+        <div id="ops-kpis"></div>
+        <div class="ops-nav" role="group" aria-label="分析主题">
+          <button type="button" data-ops-panel="cost" aria-pressed="true">模型与成本</button>
+          <button type="button" data-ops-panel="resources" aria-pressed="false">资源使用</button>
+          <button type="button" data-ops-panel="users" aria-pressed="false">用户运营</button>
+          <button type="button" data-ops-panel="growth" aria-pressed="false">获客成效</button>
+        </div>
+        <div id="ops-panel"></div>
       </section>
 
       <section class="hidden" data-view="crew">

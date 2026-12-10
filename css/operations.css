@@ -1,0 +1,96 @@
+.ops {
+  --ops-primary: var(--accent-ink);
+  --ops-secondary: var(--up);
+  --ops-third: var(--studio-content-ink);
+  --ops-muted: var(--ink-3);
+  --ops-fill: color-mix(in srgb, var(--ops-primary) 13%, transparent);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-1);
+}
+.ops:not(.hidden) { display: block; }
+.ops .ops-header, .ops .ops-controls, .ops .ops-nav, .ops .ops-picker {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .6rem;
+}
+.ops .ops-header { justify-content: space-between; padding: 14px 0 22px; gap: 18px; }
+.ops .ops-header h1 { font: 700 clamp(28px, 4vw, 44px)/1.16 var(--font-ui); letter-spacing: -.04em; margin: 0; }
+.ops .ops-header p, .ops .ops-card header p, .ops .ops-foot {
+  color: var(--ink-3); font-size: 13px; line-height: 1.6; margin: 7px 0 0;
+}
+.ops .ops-controls label { display: flex; align-items: center; gap: .55rem; font-size: 13px; color: var(--ink-2); }
+.ops .ops-controls select { width: auto; margin: 0; min-height: 42px; }
+#ops-status { font-size: 14px; padding: 12px; background: var(--zone); color: var(--ink-1); }
+#ops-status:empty, .ops #ops-period:empty { display: none; }
+.ops .ops-kpis {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px;
+  background: var(--rule); border: 1px solid var(--rule); border-radius: var(--r); overflow: hidden; margin: 0;
+}
+.ops .ops-kpis > div { min-width: 0; padding: clamp(12px, 2vw, 25px); background: var(--bg); }
+.ops .ops-kpis > div:nth-child(2) { background: color-mix(in srgb, var(--bg) 92%, var(--accent-ink)); }
+.ops .ops-kpis dt { color: var(--ink-2); font-weight: 600; font-size: 13px; }
+.ops .ops-kpis dd { font: 680 clamp(23px, 3vw, 39px)/1.22 var(--font-ui); margin: 10px 0 6px; letter-spacing: -.045em; overflow-wrap: anywhere; }
+.ops .ops-kpis small, .ops .ops-stat small { color: var(--ink-3); font-size: 12px; }
+.ops .ops-nav { margin: 22px 0 16px; gap: 4px; border-bottom: 1px solid var(--rule); }
+.ops .ops-nav button, .ops .ops-picker button {
+  appearance: none; border: 0; background: transparent; color: var(--ink-2);
+  font: 600 14px/1.2 var(--font-ui); cursor: pointer; min-height: 44px; padding: 0 14px; border-radius: 0;
+}
+.ops .ops-nav button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--ops-primary); color: var(--ops-primary); }
+#ops-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.ops .ops-card { min-width: 0; border: 1px solid var(--border); border-radius: var(--r); background: var(--bg); padding: clamp(16px, 2.4vw, 28px); }
+.ops .ops-wide { grid-column: 1 / -1; }
+.ops .ops-card header { margin: 0 0 17px; }
+.ops .ops-card h2 { margin: 0; color: var(--ink-1); font: 680 clamp(18px, 2.2vw, 23px)/1.35 var(--font-ui); }
+.ops .ops-picker { gap: 2px; }
+.ops .ops-picker button { padding: 0 10px; font-size: 13px; border-radius: var(--r-xs); }
+.ops .ops-picker button[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent-soft); }
+.ops button:focus-visible, .ops summary:focus-visible, .ops select:focus-visible, .ops [tabindex]:focus-visible { outline: 2px solid var(--ops-primary); outline-offset: 2px; }
+.ops .ops-chart { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; margin: 14px 0; font-size: 12px; color: var(--ink-3); }
+.ops .ops-chart-unit { grid-column: 1 / -1; margin-bottom: 8px; }
+.ops .ops-chart-y { display: flex; flex-direction: column; justify-content: space-between; text-align: right; }
+.ops .ops-plot { position: relative; height: clamp(120px, 15vw, 175px); }
+.ops .ops-plot svg { display: block; width: 100%; height: 100%; }
+.ops .ops-no-points { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--bg); padding: 5px 9px; white-space: nowrap; }
+.ops .ops-axis { grid-column: 2; display: flex; justify-content: space-between; margin-top: 3px; }
+.ops .ops-details { border-top: 1px solid var(--border); }
+.ops .ops-details summary { font-size: 13px; cursor: pointer; padding: 12px 0 3px; color: var(--ink-2); }
+.ops .ops-scroll { overflow-x: auto; max-width: 100%; max-height: 420px; }
+.ops .ops-scroll table { border-collapse: collapse; width: 100%; font-size: 13px; color: var(--ink-1); }
+.ops .ops-scroll th, .ops .ops-scroll td { text-align: right; white-space: nowrap; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+.ops .ops-scroll th:first-child { text-align: left; }
+.ops .ops-scroll th[scope="row"] { font-weight: 530; overflow-wrap: anywhere; white-space: normal; }
+.ops .ops-scroll thead { font-size: 12px; color: var(--ink-2); background: var(--zone); position: sticky; top: 0; }
+.ops .ops-distribution { display: grid; grid-template-columns: minmax(80px, .7fr) 1fr; align-items: center; gap: clamp(14px, 2vw, 30px); }
+.ops .ops-ring { width: 100%; max-width: 145px; aspect-ratio: 1; background: var(--ring); border-radius: 50%; display: grid; place-items: center; justify-self: center; }
+.ops .ops-ring > div { background: var(--bg); width: 76%; aspect-ratio: 1; border-radius: 50%; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+.ops .ops-ring b, .ops .ops-stat { font: 650 clamp(19px, 2.5vw, 30px)/1.2 var(--font-ui); }
+.ops .ops-ring small, .ops .ops-bars small { font-weight: 400; font-size: 11px; color: var(--ink-3); }
+.ops .ops-distribution ul, .ops .ops-bars { list-style: none; padding: 0; margin: 0; }
+.ops .ops-distribution li { display: grid; grid-template-columns: 8px 1fr auto; gap: 8px; align-items: center; margin: 8px 0; font-size: 13px; }
+.ops .ops-dot { width: 8px; height: 8px; border-radius: 50%; }
+.ops .ops-bars li { margin: 12px 0; }
+.ops .ops-bars li > div:first-child { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.ops .ops-bars li span { overflow-wrap: anywhere; }
+.ops .ops-bars .ops-track { height: 6px; margin-top: 6px; background: var(--zone); border-radius: 3px; overflow: hidden; }
+.ops .ops-track i { height: 100%; display: block; border-radius: inherit; }
+.ops .ops-stat { margin: 4px 0 14px; }
+.ops .ops-stat small { font-weight: 400; display: block; margin: 7px 0; }
+.ops .ops-empty { padding: 20px 0; color: var(--ink-3); font-size: 14px; }
+.ops .ops-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 760px) {
+  .ops .ops-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #ops-panel { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .ops .ops-nav { margin-top: 14px; }
+  .ops .ops-nav button { padding: 0 8px; }
+}
+
+.ops .ops-plot { cursor: crosshair; }
+.ops .ops-point { position: absolute; z-index: 2; right: 3px; top: 3px; padding: 3px 8px; border-radius: 4px; color: var(--ink-1); border: 1px solid var(--rule); background: var(--bg); font-size: 12px; pointer-events: none; }
+.ops .ops-filters { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 12px; }
+.ops .ops-filters > div { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
+.ops .ops-pager { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; }
+.ops .ops-filters input, .ops .ops-filters select { min-height: 40px; max-width: 100%; margin: 0; padding: 6px 10px; font: inherit; color: var(--ink-1); background: var(--bg); border: 1px solid var(--rule); border-radius: var(--r-xs); }
+.ops .ops-filters input:focus-visible { outline: 2px solid var(--ops-primary); outline-offset: 2px; }
+.ops .ops-meter { display: grid; gap: 6px; margin: 14px 0; font-size: 13px; }
+.ops .ops-meter span { display: flex; justify-content: space-between; gap: 12px; }
+.ops .ops-meter progress { width: 100%; height: 8px; accent-color: var(--ops-primary); }
+.ops .ops-plot:has(.ops-point:not([hidden]))::after { content: ""; position: absolute; inset-block: 0; left: var(--cursor); border-left: 1px dashed var(--ink-3); pointer-events: none; }
