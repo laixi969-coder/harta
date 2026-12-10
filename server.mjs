@@ -98,7 +98,7 @@ const PORT = Number(process.env.PORT || 5173);
 const ROOT = process.cwd();
 
 function currentUser(req) {
-  const user = readSession(parseCookies(req.headers.cookie).harta_sid);
+  const user = readSession(parseCookies(req.headers.cookie).harta_sid, req.sessionAudience);
   const account = user && findActiveUser(user.email);
   return account ? { email: account.email, role: account.role } : null;
 }
@@ -478,7 +478,7 @@ async function handleApi(req, res, url, origin) {
     if (result.error) return json(res, result.status || 400, { error: result.error }, result.retryAfter ? { "retry-after": String(result.retryAfter) } : {});
     if ((body.admin === true || (ADMIN_ORIGIN && origin === ADMIN_ORIGIN)) && !isAdmin(result.user)) return json(res, 403, { error: '需要管理员账号' });
     recordAudit(result.user.email, 'user.login', result.user.email);
-    const sid = createSession(result.user);
+    const sid = createSession(result.user, req.sessionAudience);
     return json(
       res,
       200,
@@ -497,7 +497,7 @@ async function handleApi(req, res, url, origin) {
     const result = register(body.email, body.password, body.activationCode);
     if (result.error) return json(res, result.status || 400, { error: result.error }, result.retryAfter ? { "retry-after": String(result.retryAfter) } : {});
     recordAudit(result.user.email, 'user.register', result.user.email);
-    const sid = createSession(result.user);
+    const sid = createSession(result.user, req.sessionAudience);
     return json(
       res,
       200,
@@ -516,7 +516,7 @@ async function handleApi(req, res, url, origin) {
     const result = changePassword(user.email, body.oldPassword, body.newPassword);
     if (result.error) return json(res, result.status || 400, { error: result.error }, result.retryAfter ? { "retry-after": String(result.retryAfter) } : {});
     recordAudit(user.email, 'user.password-change', user.email);
-    const sid = createSession(user);
+    const sid = createSession(user, req.sessionAudience);
     return json(res, 200, { ok: true }, { "set-cookie": sessionCookie(sid, req, origin) });
   }
 
@@ -1129,7 +1129,7 @@ async function handleApi(req, res, url, origin) {
 
   if (req.method === "POST" && url.pathname === "/api/logout") {
     const sid = parseCookies(req.headers.cookie).harta_sid;
-    if (sid) destroySession(sid);
+    if (sid) destroySession(sid, req.sessionAudience);
     return json(res, 200, { ok: true }, { "set-cookie": sessionCookie("", req, origin) });
   }
 
@@ -1335,6 +1335,7 @@ const server = http.createServer(async (req, res) => {
     const onAdminHost = Boolean(adminHost && req.headers.host?.toLowerCase() === adminHost);
     const origin = onAdminHost ? ADMIN_ORIGIN : PUBLIC_ORIGIN;
     if (!onAdminHost && !validHost(req, { publicOrigin: PUBLIC_ORIGIN, port: PORT })) return json(res, 421, { error: "访问地址不正确" });
+    req.sessionAudience = onAdminHost ? 'admin' : 'client';
     const url = new URL(req.url || "/", `http://${req.headers.host}`);
     let name;
     try { name = decodeURIComponent(url.pathname); } catch { return json(res, 400, { error: "访问地址格式不正确" }); }

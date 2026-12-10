@@ -58,6 +58,9 @@ try {
   assert.equal(invite.status(), 200);
   const registration = await member.request.post(client + '/api/register', { headers:{origin:client}, data:{email, password, activationCode:(await invite.json()).activationCode} });
   assert.equal(registration.status(), 200);
+  const sessions = Object.values(JSON.parse(fs.readFileSync(path.join(dir, 'data/sessions.json'), 'utf8')));
+  assert.equal(sessions.find(s => s.user.email === ADMIN_EMAIL)?.audience, 'admin');
+  assert.equal(sessions.find(s => s.user.email === email)?.audience, 'client');
   assert.equal((await member.request.get(client + '/api/admin/users')).status(), 403);
   assert.equal((await member.request.get(admin + '/api/admin/users')).status(), 401);
   assert.equal((await staff.request.post(admin + '/api/admin/llm/add', {headers:{origin:client}, data:{name:'跨域测试'}})).status(), 403);
