@@ -16,6 +16,7 @@ import {orderReviewAction} from './lib/order-review.mjs';
 import { registerOwnedPublication, correctOwnedPublication, recordOwnedPublicationOutcome, importOwnedPublicationOutcomes, adoptAccountReviewMemory } from './lib/account-review.mjs';
 import {previewWorkImport,importWorks} from './lib/work-bulk-import.mjs';
 import {fetchWorkSource} from './lib/work-source-fetch.mjs';
+import {creativeAction,creativeFile,creativePilot,hasCreativeJobs} from './lib/creative-lab.mjs';
 import { saveProductionAssets, readProductionAsset, exportProductionAssets } from './lib/production-assets.mjs';
 import { withBusinessModelBudget } from './lib/model-budget.mjs';
 import { acquireDataLock } from './lib/data-lock.mjs';
@@ -452,7 +453,7 @@ async function handleApi(req, res, url, origin) {
     const user = currentUser(req);
     if (!user) return json(res, 401, { error: "请先登录" });
     const admin = isAdmin(user);
-    return json(res, 200, { ...user, isAdmin: admin, canViewOperations: admin });
+    return json(res, 200, { ...user, isAdmin: admin, canViewOperations: admin, creativePilot:creativePilot(user.email) });
   }
   if (req.method === 'POST' && url.pathname === '/api/costs/statement') {
     const user=requireUser(req,res);
@@ -902,6 +903,23 @@ async function handleApi(req, res, url, origin) {
     const user=requireUser(req,res);if(!user)return;
     try {const result=duplicateLiveSession(user.email,await readBody(req));return json(res,200,{packId:result.packId,platform:result.platform,index:result.index,workspace:publicWorkspace(result.workspace)});}
     catch(error){return json(res,error.statusCode || 400,{error:error.message || '无法复制直播场次'});}
+  }
+
+  if (url.pathname==='/api/creative-lab' && ['GET','POST'].includes(req.method)) {
+    const user=requireUser(req,res); if(!user)return;
+    try {
+      if(req.method==='POST'){
+        const input=await readBody(req,24*1024*1024);
+        return json(res,200,await creativeAction(user.email,input));
+      }
+      const input=Object.fromEntries(url.searchParams);
+      const {bytes,mime,name}=await creativeFile(user.email,{...input,index:Number(input.index)});
+      res.writeHead(200,securityHeaders({'content-type':mime,'content-length':bytes.length,...(name?{'content-disposition':attachmentName(name)}:{})}));
+      return res.end(bytes);
+    } catch(error){
+      const message=error.name==='ZodError'?'请核对输入格式、长度与图片尺寸':error.code||error instanceof TypeError?'素材处理失败，请核对输入或稍后重试':error.message;
+      return json(res,error.statusCode||400,{error:message});
+    }
   }
 
   if(url.pathname==='/api/production-assets' && ['POST','GET'].includes(req.method)) {
@@ -1546,7 +1564,7 @@ process.on('message', async message => {
   if (message?.type === 'resume-after-backup') { maintenance = false; openFind.startWorker(); return; }
   if (message?.type !== 'prepare-backup' || typeof message.id !== 'string') return;
   let ready = false;
-  if (!maintenance && !activeRequests && !hasContentJobs() && !hasAcquisitionJobs() && !hasAgentJobs() && !hasOutreachJobs()) {
+  if (!maintenance && !activeRequests && !hasCreativeJobs() && !hasContentJobs() && !hasAcquisitionJobs() && !hasAgentJobs() && !hasOutreachJobs()) {
     maintenance = true;
     ready = await openFind.prepareMaintenance();
     if (!ready) maintenance = false;

@@ -541,7 +541,12 @@ export function installCommerceUI(context){
     if(event.data.type==='harta-studio-synced'){void refresh();return;}
     if(event.data.type==='harta-studio-return'){
       if(typeof event.data.packId!=='string' || !canLeaveAcquisition())return;
-      void (async()=>{await refresh();await ctx.openContent(event.data.customerId,event.data.packId);})();return;
+      void (async()=>{await refresh();await ctx.openContent(event.data.customerId,event.data.packId);
+        const s=event.data.creativeSource;
+        if(s?.customerId===event.data.customerId&&s.packId===event.data.packId){
+          const {openCreativeLab}=await import('./creative-lab.js');
+          openCreativeLab({customerId:s.customerId,packId:s.packId,index:s.index,platform:s.platform},'versions');
+        }})();return;
     }
     if(event.data.type!=='harta-openfind-handoff')return;
     if(canLeaveAcquisition()) void handoff(event.data);

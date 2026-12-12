@@ -153,7 +153,7 @@ export function Studio() {
                       <PenLine size={13} />
                       继续编辑
                     </button>
-                    <button
+                    {!d.hartaSource?.creativeVersionId && <button
                       type="button"
                       title="下载图文草稿包"
                       onClick={() =>
@@ -161,7 +161,7 @@ export function Studio() {
                       }
                     >
                       <Download size={15} />
-                    </button>
+                    </button>}
                     <button
                       className="icon-btn"
                       aria-label={`删除草稿 ${d.title}`}
@@ -267,7 +267,9 @@ export function Editor({
     setBusy('return');
     try {
       const tagsText=tags.split(/\s+/).filter(Boolean).map(t=>t.startsWith('#')?t:'#'+t).join(' ');
-      const response=await fetch('/api/studio-return',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({source:hartaSource,title,body,tagsText,studioPlatform:platform,kind})});
+      const creative=hartaSource.creativeVersionId;
+      const payload=creative ? {...hartaSource,action:'studio',id:creative,title,body:[body,tagsText].filter(Boolean).join('\n\n'),images,studioPlatform:platform,kind} : {source:hartaSource,title,body,tagsText,studioPlatform:platform,kind};
+      const response=await fetch(creative?'/api/creative-lab':'/api/studio-return',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
       const result=await response.json();if(!response.ok)throw new Error(result.error || '送回失败');
       setReturned(true);notify('已送回原作品，请核对并采用；尚未登记发布');
       if(window.parent!==window)parent.postMessage({type:'harta-studio-synced',customerId:hartaSource.customerId},location.origin);
@@ -647,16 +649,16 @@ export function Editor({
       </div>
       <footer className="editor-footer">
         <span className="muted">
-          {dirty ? '有未保存的修改' : saved ? '已保存到本机' : '完成后保存为草稿'}
+          {hartaSource?.creativeVersionId ? '获客配图需送回核对，采用后在 Harta 下载' : dirty ? '有未保存的修改' : saved ? '已保存到本机' : '完成后保存为草稿'}
         </span>
         <div>
           {hartaSource && <button type="button" className="btn" disabled={!!busy} onClick={()=>void sendBack()}>送回 Harta 核对</button>}
-          {hartaSource && returned && <button type="button" className="btn" onClick={()=>parent.postMessage({type:'harta-studio-return',customerId:hartaSource.customerId,packId:hartaSource.packId},location.origin)}>返回原作品核对</button>}
+          {hartaSource && returned && <button type="button" className="btn" onClick={()=>parent.postMessage({type:'harta-studio-return',creativeSource:hartaSource.creativeVersionId?hartaSource:undefined,customerId:hartaSource.customerId,packId:hartaSource.packId},location.origin)}>返回原作品核对</button>}
           <button className="btn" onClick={requestClose} disabled={!!busy}>
             <ArrowLeft size={14} />
             返回作品列表
           </button>
-          {saved && (
+          {saved && !hartaSource?.creativeVersionId && (
             <button
               type="button"
               className="icon-btn"

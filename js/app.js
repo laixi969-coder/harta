@@ -2052,6 +2052,7 @@ async function boot() {
   }
   if (!me.ok) throw new Error(me.status===429?'请求过于频繁，请稍候再试。':'无法验证登录状态，请检查连接后重试。');
   const user = await me.json();
+  document.documentElement.dataset.creativePilot=user.creativePilot?'on':'off';
   if (user.canViewOperations && location.hash === "#operations") { location.replace("/admin"); return; }
   const who = document.getElementById("who");
   who.textContent = user.email;
@@ -2080,6 +2081,7 @@ async function boot() {
   if (space.status === 401) { location.href = loginPage; return; }
   if (!space.ok) throw new Error(space.status===429?"请求过于频繁，请稍候再试。":"无法读取工作台，请检查服务连接后重试。");
   state.workspace = await space.json();
+  document.documentElement.dataset.creativeHistory=state.workspace.customers.some(c=>c.hasCreativeHistory)?"on":"off";
   initPlatformDataSettings({getWorkspace:()=>state.workspace,getBusiness:()=>usingCustomer()?.id||''});
   await refreshAcquisition();
   bindEyes();

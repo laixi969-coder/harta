@@ -226,7 +226,7 @@ export function renderPostGrowth(customerId, pack, platform, index, accounts = [
   ${rewriteDraft ? `<div class="rewrite-preview"><h4>改好了，看看这个版本</h4>${Object.entries(rewriteDraft.candidate.content).map(([k,v])=>`<p><b>${esc(FIELD_LABELS[k] || k)}</b></p><p class="asis">${esc(v)}</p>`).join('')}<button type="button" class="btn" data-growth-action="apply" data-draft="${esc(rewriteDraft.id)}">采用这个版本</button></div>` : ''}
   ${versions.length ? `<details><summary>历史版本（${versions.length}）</summary>${versions.map(v=>`<div><p>${esc(v.at)}</p><p class="asis">${esc(Object.values(v.content || {}).join('\n\n'))}</p><button type="button" class="textish" data-growth-action="restore" data-version="${esc(v.id)}">恢复此版本</button></div>`).join('')}</details>` : ''}</details>`;
   return `<div class="post-growth" ${attrs(customerId, pack, platform, index)}>${referenceInfo}${rewrite}<details class="post-advanced" ${hasOutcomeDraft ? 'open' : ''}><summary>更多选项</summary>  ${execution?.growth ? `<details class="content-brief"><summary>查看生成说明</summary>${pack.creatorPacks?.[index] ? `<p>创作参考：${esc(pack.creatorPacks[index].name)} v${esc(pack.creatorPacks[index].version)}</p>` : ''}${Object.entries(GROWTH_BRIEF_LABELS).map(([k,l])=>`<p><b>${l}：</b>${esc(execution.growth[k])}</p>`).join('')}<p class="meta">本批结果条件：${esc(pack.origin?.criteria || '尚未定义具体达标条件')}。这是待验证的计划，尚非已取得的效果。</p></details>` : ''}
-  <details ${hasOutcomeDraft ? 'open' : ''}><summary>记录发布效果${row ? ' · 已有记录' : ' · 待验证'}</summary><p>${esc(assessment.text)}</p>
+  <details ${hasOutcomeDraft ? 'open' : ''}><summary>记录发布效果${row ? ' · 已有记录' : ' · 待验证'}</summary><button type="button" class="btn ghost" data-creative-report data-growth-action="creative-results">素材对照</button><p>${esc(assessment.text)}</p>
   ${row ? `<p class="meta">${esc(row.start)} 至 ${esc(row.end)} · 来源：${esc(row.source)} · ${row.publicationId?'已关联发布记录':'未关联发布记录'}${metricSourceText(row,METRICS)?`<br>指标来源：${esc(metricSourceText(row,METRICS))}`:''}<br>口径：${esc(row.criteria || '未填写')}<br>基线说明：${esc(row.baselineNote || '无')}${row.baselineViews != null ? `<br>阅读 / 播放基线：${row.baselineViews}；${esc(row.baselineViewsNote || '无说明')}` : ''}<br>${Object.entries(row.metrics).map(([k,v])=>`${esc(METRICS[k])}：${v}`).join(' · ')}</p>` : ''}
   ${interactionReview(row).map(note=>`<p class="meta">${esc(note)}</p>`).join('')}
   ${assessment.suggestion ? `<p>${esc(assessment.suggestion)}</p><button type="button" class="textish" data-growth-action="suggest" data-suggestion="${esc(assessment.suggestion)}">放入调整方向，编辑后保存</button><button type="button" class="textish" data-growth-action="adopt-memory" data-outcome="${esc(row.id)}">采用为复盘记忆</button>` : ''}
@@ -350,6 +350,22 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
     const button = event.target.closest('[data-growth-action]'); if (!button) return;
     const action = button.dataset.growthAction, { box, ...data } = context(button);
     const value = name => box.querySelector(`[name="${name}"]`)?.value || '';
+    if(action==='creative'||action==='creative-results'){
+      const customer=getWorkspace().customers.find(c=>c.id===data.customerId);
+      const pack=[...(customer?.packs||[]),...(customer?.drops||[])].find(p=>p.id===data.packId);
+      const draft=pack&&productionDraft(pack,data.platform,data.index,false);
+      if(action==='creative'&&(!draft||draft.live||draft.format!==value('production-live')||Object.keys(PRODUCTION_FIELDS).some(k=>value('production-'+k).trim()!==(draft.fields[k]||'').trim()))){
+        toast('请先保存当前制作草稿');box.querySelector('[data-production-status]').textContent='请先保存当前制作草稿';return;
+      }
+      const {openCreativeLab}=await import('./creative-lab.js');
+      if(box.isConnected)openCreativeLab(data,action==='creative'?'create':'report',box,rows=>{
+        const current=getWorkspace(),a=current.acquisition;
+        if(!a)return;
+        const ids=new Set(rows.map(p=>p.id));
+        setWorkspace({...current,acquisition:{...a,publications:[...(a.publications||[]).filter(p=>!ids.has(p.id)),...rows]}});
+      });
+      return;
+    }
     if(['standard-rule-add','standard-rule-remove'].includes(action)){
       const pending=settingsInputs.get(data.customerId)||{};pending.__standardVersion ??= Number(box.querySelector('[data-standard-editor]')?.dataset.version||0);
       if(action==='standard-rule-add'){

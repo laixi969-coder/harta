@@ -734,12 +734,16 @@ const draftSchema = z.object({
   visibility: z.enum(['public', 'private']),
   accountId: z.string().min(1),
   productionNotes: z.string().max(120_000).optional(),
-  hartaSource: z.object({customerId:z.string().min(1).max(200),packId:z.string().min(1).max(200),platform:z.enum(['小红书','抖音']),index:z.number().int().min(0).max(10000),draftVersion:z.number().int().min(1),sourceRevision:z.string().regex(/^[a-f0-9]{64}$/),basisRevision:z.string().regex(/^[a-f0-9]{64}$/).optional()}).optional(),
+  hartaSource: z.object({creativeVersionId:z.string().uuid().optional(),customerId:z.string().min(1).max(200),packId:z.string().min(1).max(200),platform:z.enum(['小红书','抖音']),index:z.number().int().min(0).max(10000),draftVersion:z.number().int().min(1),sourceRevision:z.string().regex(/^[a-f0-9]{64}$/),basisRevision:z.string().regex(/^[a-f0-9]{64}$/).optional()}).optional(),
 });
 app.post('/api/drafts', (req, res) => {
   const input = draftSchema.parse(req.body);
   let id = req.body.id ? z.string().parse(req.body.id) : randomUUID();
   const previous = get<Draft>('drafts', id);
+  if (previous?.hartaSource?.creativeVersionId && previous.hartaSource.creativeVersionId !== input.hartaSource?.creativeVersionId) {
+    res.status(409).json({ error: '配图来源已变化，请重新从 Harta 带入' });
+    return;
+  }
   if (previous && previous.status !== 'draft') id = randomUUID();
   if (input.origin !== 'original' && !get<Note>('notes', input.noteId)) {
     res.status(404).json({ error: '来源作品不存在，请重新选择作品' });
@@ -1169,6 +1173,9 @@ app.all('/api/export/:kind', (req, res) => {
     return;
   }
   let items = all<Record<string, unknown>>(kind);
+  // Linked artwork is released only by Harta after rights and draft checks.
+  if (kind === 'drafts') items = items.map(row => (row.hartaSource as Draft['hartaSource'])?.creativeVersionId
+    ? { id: row.id, status: row.status, title: row.title, updatedAt: row.updatedAt } : row);
   if (kind === 'leads')
     items = all<Lead>('leads').map((l) => currentLead(l)) as unknown as Record<string, unknown>[];
   const ids =
@@ -1199,6 +1206,10 @@ app.get('/api/drafts/:id/bundle', async (req, res) => {
   const d = get<Draft>('drafts', String(req.params.id));
   if (!d) {
     res.status(404).json({ error: '草稿不存在' });
+    return;
+  }
+  if (d.hartaSource?.creativeVersionId) {
+    res.status(409).json({ error: '请将获客配图送回 Harta 核对，采用后从版本页下载' });
     return;
   }
   let videoFile = '';

@@ -15,7 +15,8 @@ export function productionStudio(o) {
       <summary>脚本、直播与封面制作</summary>
       <header class="production-studio-head">
         <div><span class="production-context">${esc(o.platform)}</span><h3>作品制作</h3></div>
-        <div class="production-save-state"><span data-production-save-state>${o.changed?'有未保存修改':o.version?`已保存草稿 v${o.version}`:'尚未保存'}</span><button type="button" class="btn" data-growth-action="production-save" data-version="${o.version}">保存草稿</button></div>
+        <div class="production-save-state">
+        ${o.mode==='live'?'':'<button type="button" class="btn ghost" data-creative-entry data-growth-action="creative">做一组获客配图</button>'}<span data-production-save-state>${o.changed?'有未保存修改':o.version?`已保存草稿 v${o.version}`:'尚未保存'}</span><button type="button" class="btn" data-growth-action="production-save" data-version="${o.version}">保存草稿</button></div>
       </header>
       ${o.review}${o.stale?'<p class="cm-notice">原稿已更新，请对照后重新保存制作草稿。</p>':''}
       <div class="production-workspace-bar">

@@ -28,6 +28,7 @@
     "test:account-review-ui": "node scripts/check-account-review-ui.mjs",
     "test:future-studio-ui": "node scripts/check-future-studio-ui.mjs",
     "test:design-ui": "node scripts/check-design-ui.mjs",
+    "test:creative-ui": "node scripts/check-creative-lab-ui.mjs",
     "test:production-ui": "node scripts/check-production-e2e.mjs",
     "test:production-assets-ui": "node scripts/check-production-assets-ui.mjs",
     "test:acquisition-ui": "node scripts/check-acquisition-ui.mjs",
