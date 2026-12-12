@@ -33,7 +33,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import type { Settings as SettingsType, Job } from '../../shared/types';
+import type { Account, Settings as SettingsType, Job } from '../../shared/types';
 import { api, exportUrl, downloadExport } from '../api';
 import { useWorkspace } from '../context';
 import { PageHeading, Modal, Busy, SourceTag, Empty } from './ui';
@@ -52,6 +52,19 @@ export function SettingsPage() {
     [busy, setBusy] = useState(''),
     [accountDialog, setAccountDialog] = useState(false),
     [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  function selectAccount(id: string, account?: Account) {
+    setForm({
+      ...form,
+      accountId: id,
+      accountName: account?.name ?? form.accountName,
+      hasCookie: account?.hasCookie ?? false,
+      rememberCookie: account?.rememberCookie ?? false,
+    });
+    setCookie('');
+    setClearCookie(false);
+    setShowCookie(false);
+    setTestResult(null);
+  }
   async function save() {
     const s = await api<SettingsType>(
       '/settings',
@@ -144,7 +157,7 @@ export function SettingsPage() {
             </button>
           </div>
           <p className="field-hint">
-            抖音采集方式请在上方「抖音数据源」选择；以下地址与令牌仅用于原有高级 HTTP 适配器。
+            在上方「抖音数据源」选择采集方式。高级 HTTP 适配器只读取作品和评论，发送和发布由你在平台上完成。
           </p>
           <label className="field-label" htmlFor="provider-url">
             数据服务地址
@@ -153,11 +166,18 @@ export function SettingsPage() {
             id="provider-url"
             type="url"
             value={form.providerUrl}
-            onChange={(e) => setForm({ ...form, providerUrl: e.target.value })}
-            placeholder="http://127.0.0.1:9000"
+            onChange={(e) => {
+              setForm({ ...form, providerUrl: e.target.value });
+              setToken('');
+              setCookie('');
+              setClearToken(false);
+              setClearCookie(false);
+              setTestResult(null);
+            }}
+            placeholder="https://api.example.com"
           />
           <p className="field-hint">
-            高级 HTTP 服务仅用于抖音采集：/health、/search、/comments；发送和发布由用户自行完成。
+            抖音采集支持公网 HTTPS，管理员也可使用本机回环地址。更换根地址会清除原服务令牌及本业务各账号的适配器 Cookie。
           </p>
           <label className="field-label" htmlFor="provider-token">
             服务访问令牌<span>{form.hasToken ? '已加密保存' : '可选'}</span>
@@ -169,7 +189,7 @@ export function SettingsPage() {
               value={token}
               onChange={(e) => setToken(e.target.value)}
               autoComplete="new-password"
-              placeholder={form.hasToken ? '已保存，留空保持原值' : '输入服务令牌（如需要）'}
+              placeholder={form.hasToken ? '沿用同一服务地址时，留空保留令牌' : '输入服务令牌（如需要）'}
             />
             <button
               className="icon-btn"
@@ -192,7 +212,6 @@ export function SettingsPage() {
           )}
           <div className="settings-divider" />
           <div className="section-title">
-            <span className="xhs-icon">小红书</span>
             <h2>平台账号</h2>
             <button
               className="text-btn"
@@ -208,17 +227,7 @@ export function SettingsPage() {
               <button
                 key={a.id}
                 className={form.accountId === a.id ? 'active' : ''}
-                onClick={() => {
-                  setForm({
-                    ...form,
-                    accountId: a.id,
-                    accountName: a.name,
-                    hasCookie: a.hasCookie,
-                    rememberCookie: a.rememberCookie,
-                  });
-                  setCookie('');
-                  setClearCookie(false);
-                }}
+                onClick={() => selectAccount(a.id, a)}
               >
                 <span className="author-avatar color-1">{a.name.slice(0, 1)}</span>
                 <span>
@@ -259,7 +268,10 @@ export function SettingsPage() {
               <input
                 id="account-id"
                 value={form.accountId}
-                onChange={(e) => setForm({ ...form, accountId: e.target.value })}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  selectAccount(id, data.accounts.find(a => a.id === id.trim()));
+                }}
                 maxLength={100}
               />
             </div>
@@ -280,7 +292,7 @@ export function SettingsPage() {
             rows={4}
             placeholder={
               form.hasCookie
-                ? '已有凭证，输入新值可替换；留空保持原值'
+                ? '沿用同一服务地址时，留空保留此账号的 Cookie'
                 : '粘贴你自己的已登录账号 Cookie'
             }
           />
@@ -293,7 +305,7 @@ export function SettingsPage() {
             <span>加密保存到本机，下次自动读取</span>
           </label>
           <p className="field-hint">
-            未勾选时，Cookie 仅保留到本地服务关闭。已保存凭证不会回传前端。
+            Cookie 会随抖音采集请求发给上方适配器。未勾选时仅保留到引擎关闭。
           </p>
           {form.hasCookie && (
             <button
@@ -306,15 +318,6 @@ export function SettingsPage() {
               清除 Cookie{clearCookie && '（保存后生效）'}
             </button>
           )}
-          <details className="cookie-help">
-            <summary>Cookie 在哪里复制？</summary>
-            <ol>
-              <li>在浏览器中登录你自己的小红书账号。</li>
-              <li>打开开发者工具 → Network，选中一个已登录请求。</li>
-              <li>在 Request Headers 中找到 Cookie，复制其值后粘贴到上方。</li>
-              <li>Cookie 不会出现在任务日志和导出数据中。</li>
-            </ol>
-          </details>
           {testResult && (
             <div className={`connection-test ${testResult.ok ? 'success' : 'failure'}`}>
               {testResult.ok ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}
@@ -401,15 +404,7 @@ export function SettingsPage() {
       {accountDialog && (
         <AccountForm
           onClose={() => setAccountDialog(false)}
-          onCreated={(a) =>
-            setForm({
-              ...form,
-              accountId: a.id,
-              accountName: a.name,
-              hasCookie: a.hasCookie,
-              rememberCookie: a.rememberCookie,
-            })
-          }
+          onCreated={(a) => selectAccount(a.id, a)}
         />
       )}
     </>

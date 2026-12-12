@@ -3,6 +3,7 @@ import { saveCollectedNote } from './collected-note.ts';
 import libraryRouter, { decorateNote } from './library.ts';
 import { withRequestScope, budgetStatus, saveBudget } from './request-budget.ts';
 import { paginationGuard } from './pagination-guard.ts';
+import { csvCell } from '../../../js/csv.js';
 import { douyinClient, douyinProvider, douyinUsesApi, douyinSettings, saveDouyinSettings, douyinFingerprint, redfoxCommentNotice } from './douyin-data.ts';
 import { xhsClient, xhsSettings, saveXhsSettings, XhsPendingError } from './xhs-data.ts';
 import { acquisitionLimits } from '../shared/collection-limits.ts';
@@ -25,7 +26,7 @@ import { z } from 'zod';
 import { all, get, put, remove, configGet, configSet, encrypt } from './store.ts';
 import { demoNotes, demoComments } from './demo.ts';
 import { parseIntent, toLead, assessComment, intentScore } from './domain.ts';
-import { providerCall, schemas, setSessionCookie, hasCookie, getCookie } from './provider.ts';
+import { providerCall, schemas, saveProviderConnection, setSessionCookie, hasCookie } from './provider.ts';
 import { browserCall, browserScreenshot } from './platforms/client.ts';
 import {
   reservePlatformAction,
@@ -323,7 +324,7 @@ async function runJobSteps(job: Job, input: z.infer<typeof searchSchema>, parent
               : await providerCall(
                   '/comments',
                   { noteId: job.noteId, includeReplies: true, cursor, platform: input.platform },
-                  schemas.comments,
+                  schemas.comments(job.noteId!),
                   abort.signal,
                 );
         readId = result.readId || readId;
@@ -956,8 +957,8 @@ app.put('/api/settings', (req, res) => {
       mode: z.enum(['demo', 'live']),
       platform: z.enum(['xiaohongshu', 'douyin']).optional(),
       connectionType: z.enum(['browser', 'http']).optional(),
-      providerUrl: z.union([z.literal(''), z.url().refine((s) => /^https?:/.test(s))]),
-      token: z.string().max(10000).optional(),
+      providerUrl: z.string().max(2048),
+      token: z.string().max(10000).regex(/^[\x20-\x7e]*$/, '服务令牌包含无效字符').optional(),
       cookie: z.string().max(30000).optional(),
       rememberCookie: z.boolean(),
       accountName: z.string().trim().min(1).max(60),
@@ -968,26 +969,11 @@ app.put('/api/settings', (req, res) => {
     res.status(409).json({ error: '请在采集结束后修改连接配置' });
     return;
   }
-  for (const k of ['mode', 'providerUrl', 'accountName', 'accountId'] as const)
+  saveProviderConnection(input);
+  for (const k of ['mode', 'accountName', 'accountId'] as const)
     configSet(k, input[k]);
   configSet('platform', input.platform || settings().platform || 'xiaohongshu');
   configSet('connectionType', input.connectionType || (input.providerUrl ? 'http' : 'browser'));
-  if (input.token !== undefined) configSet('token', input.token ? encrypt(input.token) : '');
-  if (input.cookie !== undefined) {
-    setSessionCookie(input.cookie, input.accountId);
-    configSet(
-      'cookie:' + input.accountId,
-      input.rememberCookie && input.cookie ? encrypt(input.cookie) : '',
-    );
-  } else {
-    const existing = getCookie(input.accountId);
-    if (existing) setSessionCookie(existing, input.accountId);
-    configSet(
-      'cookie:' + input.accountId,
-      input.rememberCookie && existing ? encrypt(existing) : '',
-    );
-  }
-  configSet('rememberCookie:' + input.accountId, String(input.rememberCookie));
   put('accounts', {
     ...get<Account>('accounts', input.accountId),
     id: input.accountId,
@@ -1197,11 +1183,7 @@ app.all('/api/export/:kind', (req, res) => {
   );
   if (format === 'csv') {
     const keys = [...new Set(items.flatMap((x) => Object.keys(x)))];
-    const cell = (x: unknown) => {
-      let v = typeof x === 'object' ? JSON.stringify(x) : String(x ?? '');
-      if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
-      return '"' + v.replace(/"/g, '""') + '"';
-    };
+    const cell = (x: unknown) => csvCell(typeof x === 'object' ? JSON.stringify(x) : x);
     res
       .type('text/csv')
       .send(

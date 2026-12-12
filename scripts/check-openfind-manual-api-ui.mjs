@@ -50,6 +50,25 @@ try {
  await budget.getByText('已刷新当前业务用量',{exact:true}).waitFor();
  assert.match(await budget.innerText(),/销售草稿 0 次/);
  assert.equal(await view.getByRole('button',{name:'打开小红书'}).count(),0);
+ const cookie=view.locator('#platform-cookie');
+ await cookie.fill('previous-account-fixture');
+ await view.getByRole('button',{name:'添加账号',exact:true}).click();
+ await view.locator('#new-account-platform').selectOption('douyin');
+ await view.locator('#new-account-name').fill('切换账号测试');
+ await view.locator('#new-account-id').fill('new-account');
+ await view.getByRole('dialog',{name:'添加账号备注'}).getByRole('button',{name:'添加账号',exact:true}).click();
+ await view.locator('#new-account-id').waitFor({state:'detached'});
+ assert.equal(await view.locator('#account-id').inputValue(),'new-account');
+ assert.equal(await cookie.inputValue(),'','新增账号不得继承先前未保存的 Cookie');
+ await cookie.fill('current-account-fixture');
+ await view.locator('#account-id').fill('another-account');
+ assert.equal(await cookie.inputValue(),'','手动更换账号 ID 时必须清除待保存的 Cookie');
+ await view.locator('#provider-url').fill('https://first.example');
+ await cookie.fill('first-cookie');
+ await view.locator('#provider-token').fill('first-token');
+ await view.locator('#provider-url').fill('https://second.example');
+ assert.equal(await cookie.inputValue(),'');
+ assert.equal(await view.locator('#provider-token').inputValue(),'');
  await page.goto(origin+'/openfind?customerId=c1#acquisition');
  await view.getByRole('button',{name:'关键词搜索',exact:true}).click();
  for(const label of ['每次搜索作品数','最多采样作品数','每篇评论上限']){

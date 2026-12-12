@@ -1,3 +1,9 @@
+export function csvCell(value) {
+  let text = String(value ?? '');
+  if (/^[\s\u0000-\u001f]*[=+@\-＝＋＠－]|^[\t\r\n]/u.test(text)) text = "'" + text;
+  return '"' + text.replaceAll('"', '""') + '"';
+}
+
 export function csvRows(text) {
   if(typeof text!=='string' || text.length>1_000_000)throw new Error('CSV 不能超过 1 MB');
   const rows=[];let row=[],cell='',quoted=false,closed=false;

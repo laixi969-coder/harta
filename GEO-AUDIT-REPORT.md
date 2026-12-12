@@ -1,5 +1,7 @@
 # Harta GEO / SEO 审查与实现记录
 
+**生产修复更新：** 502 已定位为 systemd 使用 Node 20，无法加载 `node:sqlite`，现已修复运行时、生产域名和规范跳转；六个公开页面及 GEO/SEO 配置已通过公网验收。下方保留初次审查记录，最新结果见 [生产修复与验收](docs/DEPLOYMENT-REPAIR-2026-11-11.md)。
+
 日期：2026-11-11（America/Los_Angeles）
 
 规范域名：https://www.harta.cn/

@@ -196,8 +196,11 @@ try {
     assert.match(d.message(), /额外费用/);
     await d.accept();
   });
+  const resumed = page.waitForResponse(r => r.url() === origin + '/api/today' && r.request().method() === 'POST');
   await recover.click();
-  await page.waitForFunction(() => document.querySelector('#job-center')?.innerText.includes('已完成'));
+  assert.equal((await resumed).status(), 200);
+  // The interrupted row also contains “已完成的步骤已保存”.
+  await page.locator('#job-center .job-row.is-done .job-title').getByText('已完成', { exact: true }).waitFor();
   const finished = (await (await api.get(origin + '/api/workspace')).json()).customers[0];
   assert.equal(finished.drops.length, 1);
   assert.equal(finished.drops[0].modelUsage.attempts, 7);

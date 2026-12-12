@@ -19,6 +19,8 @@
 
 ## 公网反向代理接入
 
+部署前运行 `npm run check:runtime`，生产环境还可执行 `node scripts/check-runtime.mjs --production`。Harta 需要 Node.js >=22.19.0 及 `node:sqlite`。如果由 systemd 启动，应检查 `systemctl show harta -p ExecStart` 的实际二进制路径；在交互终端使用 nvm 切换版本不会改变 systemd 的 `/usr/bin/node`。建议在 service 中为 `ExecStartPre` 和 `ExecStart` 指定同一套合格 Node 的绝对路径。2026-11-11 生产 502 原因与修复见 [部署修复记录](../../docs/DEPLOYMENT-REPAIR-2026-11-11.md)。
+
 设置 `HARTA_PUBLIC_ORIGIN=https://实际域名`。仅当本机反向代理覆盖 `X-Real-IP` 时才设置 `HARTA_TRUST_PROXY=loopback`；不能从互联网原样透传客户端提供的该头。保持 Node、SearXNG、RSSHub 仅本机可达。启用 TLS，并在确认整个域名只用 HTTPS 后由边缘设置 HSTS。
 
 Harta 正式规范域名为 `https://www.harta.cn`，对应设置 `HARTA_PUBLIC_ORIGIN=https://www.harta.cn`。`harta.cn` 与 HTTP 入口应在反向代理以 301 重定向到该 HTTPS 域名，并保留路径与查询参数；此重定向放在已配置相应证书与域名的边缘层，应用仍拒绝未知 Host。不要在边缘全站追加 `X-Robots-Tag: noindex`，应保留应用按路由返回的索引策略。匿名首页与已登录工作台共用 `/`，必须尊重 `private, no-store` 和 `Vary: Cookie`，不缓存首页文档。`/robots.txt`、`/sitemap.xml`、`/llms.txt`、`/product/` 和 `/guides/` 交给本应用处理；不要用旧的静态目录或 SPA fallback 覆盖。完整上线核验见 [GEO / SEO 记录](../../GEO-AUDIT-REPORT.md)。
