@@ -49,7 +49,7 @@ try {
   await active.getByText('1 位有实际联系记录',{exact:false}).waitFor();
   await page.locator('[data-nav=prospecting]').click();
   await page.locator('.cm-acquisition-more summary').click();
-  await page.locator('[data-acq-page=acquisition]').first().click();
+  await page.locator('.cm-acquisition-more [data-acq-page=acquisition]').click();
   const frame=page.frameLocator('#cm-openfind iframe');
   const entry=frame.getByText('查看批次效率与抽样核对',{exact:true});
   await entry.waitFor();

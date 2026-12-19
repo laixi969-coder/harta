@@ -1,4 +1,4 @@
-import { PLANS, monthlyEstimate, openingChecklist, formatCny } from './pricing-model.js';
+import { PLANS, taskBudget, monthlyEstimate, openingChecklist, formatCny } from './pricing-model.js';
 
 const form = document.querySelector('#pricing-estimate-form');
 const select = form.elements.plan;
@@ -6,6 +6,7 @@ const error = document.querySelector('#pricing-error');
 const status = document.querySelector('#pricing-status');
 const actions = [...document.querySelectorAll('.pricing-summary-actions button')];
 let estimate;
+performance.mark('harta:pricing');
 function update() {
   try {
     estimate = monthlyEstimate(select.value, Object.fromEntries(new FormData(form)));
@@ -20,21 +21,55 @@ function update() {
     for (const id of ['pricing-total', 'pricing-service', 'pricing-resource']) document.getElementById(id).textContent = '—';
     actions.forEach(button => button.disabled = true);
   }
+  document.getElementById('opening-summary').textContent = estimate
+    ? `${estimate.plan.name} · 月预算 ${formatCny(estimate.totalCents)}\n软件 ${formatCny(estimate.serviceCents)} ＋ 资源预算 ${formatCny(estimate.resourceCents)}`
+    : '请先修正月预算';
+  application.querySelector('button').disabled = !estimate || application.hasAttribute('aria-busy');
   status.textContent = '将清单交给账号管理员确认；生成清单不会扣款或开通。';
 }
 const application=document.getElementById('opening'),reply=document.getElementById('opening-status');
 application.addEventListener('submit',async event=>{
   event.preventDefault();
   if(!estimate){reply.textContent='请先核对套餐和预算';return;}
-  const button=application.querySelector('button');button.disabled=true;
+  if (application.hasAttribute('aria-busy')) return;
+  application.setAttribute('aria-busy','true');
+  application.querySelector('button').disabled = true;
   const selected=estimate.plan.name;
   try{
     const r=await fetch('/api/opening-requests',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:document.getElementById('opening-email').value,plan:estimate.plan.id,budgets:Object.fromEntries(new FormData(form))})});
     const result=await r.json();if(!r.ok)throw new Error(result.error||'未能提交申请');
+    performance.mark('harta:application-accepted');
     reply.textContent=selected+'的申请已交给 Harta 管理员，请留意所填邮箱。';application.reset();
   }catch(e){reply.textContent=e.message||'未能提交，请重试';}
-  finally{button.disabled=false;}
+  finally{application.removeAttribute('aria-busy');application.querySelector('button').disabled=!estimate;}
 });
+const volume = document.getElementById('pricing-volume');
+function previewVolume() {
+  const preview = document.getElementById('volume-preview');
+  try {
+    const amounts = {};
+    for (const key of ['model', 'data', 'image']) {
+      amounts[key] = taskBudget(volume.elements[key + '-count'].value, volume.elements[key + '-price'].value);
+    }
+    preview.textContent = '每月资源预算 ' + formatCny(monthlyEstimate(select.value, amounts).resourceCents);
+    volume.querySelector('button').disabled = false;
+    return amounts;
+  } catch (err) {
+    preview.textContent = err.message;
+    volume.querySelector('button').disabled = true;
+  }
+}
+volume.addEventListener('input', previewVolume);
+volume.addEventListener('submit', event => {
+  event.preventDefault();
+  const amounts = previewVolume();
+  if (!amounts) return;
+  for (const [key, value] of Object.entries(amounts)) form.elements[key].value = value;
+  update();
+  volume.closest('details').open = false;
+  form.elements.model.focus();
+});
+previewVolume();
 const initial = new URLSearchParams(location.search).get('plan');
 if (PLANS.some(plan => plan.id === initial)) select.value = initial;
 form.addEventListener('submit', event => event.preventDefault());

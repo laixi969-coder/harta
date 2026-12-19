@@ -8,7 +8,7 @@ const sent = m => ['sent_manual','sent_platform'].includes(m.status);
 const real = isRealEvidence;
 // Imported comments attached to demo or missing works are not real demand.
 // Unattached manually entered records and search summaries can still be reviewed.
-function pendingSignals(acquisition,customerId) {
+export function pendingSignals(acquisition,customerId) {
  const works=acquisition.works || [];
  return (acquisition.signals || []).filter(s=>s.customerId===customerId && real(s) && s.status==='pending' && !s.isAuthorReply && (!s.workId || real(works.find(w=>w.id===s.workId && w.customerId===customerId))));
 }
@@ -83,7 +83,7 @@ export function businessActions(acquisition = {}, customerId, now=Date.now()) {
   }
  }
  const pending=pendingSignals(acquisition,customerId).length;
- if(pending)list.push({id:'',action:'search',title:`${pending} 条需求待核实`,note:'核对原话与业务匹配情况',label:'待核实',rank:2,time:0});
+ if(pending)list.push({id:'',action:'pending-needs',title:`${pending} 条需求待核实`,note:'核对原话与业务匹配情况',label:'待核实',rank:2,time:0});
  for(const p of pendingPublicationReviews(acquisition,customerId,now))list.push({id:p.id,action:'open-publication-review',title:p.content?.title || p.content?.cover || '已发布作品',note:`${p.platform} · 发布已满两天，回看评论和咨询；未采集不代表没有需求。`,label:'回看评论',rank:2,time:Date.parse(p.publishedAt)});
  const drafts=rows('publications').filter(p=>p.status==='pending_confirmation').length;
  if(drafts)list.push({id:'',action:'legacy',title:`${drafts} 篇待登记发布`,note:'在平台发布后登记，不自动执行',label:'待发布',rank:3,time:0});

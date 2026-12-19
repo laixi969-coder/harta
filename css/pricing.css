@@ -5,3 +5,13 @@
 .pricing-plan, .pricing-plan + .pricing-plan { border: 1px solid #e1d3c5; border-radius: 18px; }
 .pricing-plan.is-recommended { background: #fff5eb; border-color: #d8a888; }
 .pricing-plan .pricing-select, .pricing-summary button { border-radius: 100px; }
+
+.pricing-volume {margin-top:16px}
+.pricing-volume summary,.opening-review a {cursor:pointer;text-decoration:underline;text-underline-offset:4px;color:#743a19;min-height:44px;padding:10px 0}
+.pricing-volume fieldset {display:grid;grid-template-columns:1fr 1fr;gap:12px;border:0;border-top:1px solid #c2ae98;margin:16px 0 0;padding:6px 0;min-width:0}
+.pricing-volume legend {font-weight:650;padding:0 6px 0 0}
+.pricing-volume button {min-height:44px;padding:10px 14px;background:#693413;color:white;border:0;border-radius:8px;cursor:pointer}
+.pricing-volume button:disabled,.opening-form button:disabled {opacity:.55;cursor:default}
+.opening-review {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;line-height:1.7;white-space:pre-line;font-size:14px}
+.pricing-main .opening-form {scroll-margin-top:72px}
+.pricing-main #estimate {scroll-margin-top:72px}

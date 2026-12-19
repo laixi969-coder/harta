@@ -1136,7 +1136,9 @@ svg {
   position: relative;
   white-space: nowrap;
 }
-.filter-tabs.business-keywords{flex-wrap:wrap;gap:5px;min-width:0}
+.filter-tabs.business-keywords{flex-wrap:wrap;gap:5px;min-width:0;align-items:center}
+.business-keywords .suggestion-label{flex-basis:100%;font-size:12px;line-height:1.6;color:var(--ink-2)}
+.filter-tabs.business-keywords button{border:1px solid var(--border);border-radius:8px;min-height:44px}
 .filter-tabs.business-keywords button{white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:start;line-height:1.35}
 .filter-tabs button.active {
   color: var(--accent);

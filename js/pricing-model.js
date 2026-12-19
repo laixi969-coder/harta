@@ -6,6 +6,15 @@ export const PLANS = Object.freeze([
   Object.freeze({ id: 'studio', name: '工作室版', monthlyCents: 79900, accounts: 3, businesses: 30, audience: '多个经营账号，分别开展业务' }),
 ]);
 export const formatCny = cents => `¥${(cents / 100).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`;
+// Unit costs are the operator's own estimates, never service rates or charges.
+export function taskBudget(count, unitPrice) {
+  if (!/^\d{1,6}$/.test(count)) throw new Error('每月次数请填写 0 至 999999 的整数');
+  if (Number(count) === 0) return '0';
+  if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(unitPrice)) throw new Error('请填写每次预估费用，最多两位小数');
+  const cents = Number(count) * Math.round(Number(unitPrice) * 100);
+  if (cents > 99999900) throw new Error('每项月预算不能超过 999999 元');
+  return (cents / 100).toFixed(2);
+}
 export function monthlyEstimate(planId, budgets) {
   const plan = PLANS.find(p => p.id === planId);
   if (!plan) throw new Error('请选择有效套餐');

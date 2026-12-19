@@ -4,7 +4,7 @@ import { creationIntentLabel } from './creation-intent.js';
 import { openCostSettings } from './cost-settings.js';
 import { initPlatformDataSettings, openPlatformDataSettings } from './platform-data-settings.js';
 import { openAcquisitionPage, acquisitionActiveSection, resumeAcquisitionRoute } from './openfind-workbench.js';
-import { installCommerceUI, renderCommerceUI, resumeOpenFindHandoff, setContentWorkspaceTab, contentWorkspaceTab, preserveCommerceDrafts } from './commerce-ui.js';
+import { installCommerceUI, renderCommerceUI, writeSavedTopic, resumeOpenFindHandoff, setContentWorkspaceTab, contentWorkspaceTab, preserveCommerceDrafts } from './commerce-ui.js';
 import { installResponsiveNavigation } from './responsive-navigation.js';
 import {productionInventory} from './image-pages.js';
 import { renderGrowthSettings, renderPostGrowth, renderProduction, installGrowthUI, SIMPLE_GOALS } from './growth-ui.js';
@@ -2861,7 +2861,7 @@ document.body.addEventListener("input", (e) => {
 });
 
 installGrowthUI({ getWorkspace: () => state.workspace, setWorkspace: value => { state.workspace = value; }, render: renderToday, toast });
-installAcquisitionUI({ getBusiness:()=>state.openedId || state.workspace.usingId, setBusiness:id=>{state.openedId=id;state.packId='';}, getWorkspace: () => state.workspace, setWorkspace: value => { state.workspace = value; }, render: renderToday, toast, nav, openKnowledge: customerId => {
+installAcquisitionUI({ writeSavedTopic, getBusiness:()=>state.openedId || state.workspace.usingId, setBusiness:id=>{state.openedId=id;state.packId='';}, getWorkspace: () => state.workspace, setWorkspace: value => { state.workspace = value; }, render: renderToday, toast, nav, openKnowledge: customerId => {
   state.openedId = customerId;
   state.packId = '';
   nav('today');

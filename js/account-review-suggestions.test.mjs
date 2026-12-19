@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {accountReviewSuggestions} from './account-review-suggestions.js';
+import {accountReviewSuggestions,reviewExperiment} from './account-review-suggestions.js';
 const row=(id,metrics={})=>({publicationId:id,outcomeId:`out-${id}`,title:id,views:null,qualifiedLeads:null,completionRate:null,...metrics});
 const group=rows=>({accountId:'a',platform:'抖音',start:'2026-01-01',end:'2026-01-07',rows});
 describe('账号复盘建议',()=>{
@@ -9,6 +9,14 @@ describe('账号复盘建议',()=>{
     expect(suggestions[0].observation).toContain('1000');expect(suggestions[0].observation).toContain('不代表原因');
     expect(suggestions[2].hypothesis).toContain('不用总播放量代替获客效果');
     expect(suggestions[2].evidenceIds).toEqual(['out-高流量','out-高客资']);
+  });
+  it('matches the first experiment to the saved goal and holds it back when the measure is missing',()=>{
+    const g=group([row('a',{views:80,qualifiedLeads:2,criteria:'去重',goal:'leads'}),row('b',{views:120,qualifiedLeads:1,criteria:'去重',goal:'leads'})]);
+    expect(reviewExperiment(g,accountReviewSuggestions(g)).id).toBe('leads:去重');
+    g.rows.forEach(r=>r.goal='sales');
+    expect(reviewExperiment(g,accountReviewSuggestions(g))).toBeNull();
+    g.rows.forEach(r=>r.goal='reach_leads');
+    expect(reviewExperiment(g,accountReviewSuggestions(g)).id).toBe('dual:去重');
   });
   it('requires two actual observations and never substitutes missing values with zero',()=>{
     expect(accountReviewSuggestions(group([row('a',{views:50}),row('b')]))).toEqual([]);

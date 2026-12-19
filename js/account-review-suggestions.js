@@ -1,5 +1,19 @@
 // Descriptive comparisons of user-reported observations, never causal scores.
 // The caller supplies one exact account/platform/window from comparableOutcomes.
+const byGoal = {reach:['views','completion'],spread:['shares'],leads:['leads'],reach_leads:['dual','leads','views','completion'],sales:['orders','revenue','refunds']};
+
+// A single goal can differ from the metric with the most observations.
+export function reviewExperiment(group, suggestions) {
+  const goals = new Set(group.rows.map(row=>row.goal));
+  const goal = group.filterGoal || (goals.size===1 ? group.rows[0]?.goal : '');
+  const preferred = byGoal[goal] || ['dual'];
+  for(const metric of preferred) {
+    const choice = suggestions.find(s=>s.id.split(':')[0]===metric);
+    if(choice) return choice;
+  }
+  return goal ? null : suggestions[0] || null;
+}
+
 export function accountReviewSuggestions(group) {
   if (!group?.accountId || !group.platform || !group.start || !group.end) return [];
   const rows=group.rows || [];
@@ -43,7 +57,6 @@ export function accountReviewSuggestions(group) {
     }
   }
   compare('completionRate',sample,'平台完播率','completion',(high,low)=>`下一条视频仅调整开头的信息顺序，正文与时长尽量保持可比；发布后核对平台完播率定义，在同账号同窗口记录完播率与阅读 / 播放，验证是否改善。现有数据不能判断观众在哪一秒离开。`);
-  const byGoal={reach:['views','completion'],spread:['shares'],leads:['leads'],reach_leads:['views','leads','dual','completion'],sales:['orders','revenue','refunds']};
   const allowed=byGoal[group.filterGoal];
   return allowed?suggestions.filter(s=>allowed.includes(s.id.split(':')[0])):suggestions;
 }

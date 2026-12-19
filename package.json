@@ -26,6 +26,7 @@
     "test:works-bulk-ui": "node scripts/check-works-bulk-ui.mjs",
     "test:platform-data-settings-ui": "node scripts/check-platform-data-settings-ui.mjs",
     "test:account-review-ui": "node scripts/check-account-review-ui.mjs",
+    "test:growth-experience-ui": "node scripts/check-growth-experience-ui.mjs",
     "test:future-studio-ui": "node scripts/check-future-studio-ui.mjs",
     "test:design-ui": "node scripts/check-design-ui.mjs",
     "test:creative-ui": "node scripts/check-creative-lab-ui.mjs",

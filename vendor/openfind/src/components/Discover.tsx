@@ -409,7 +409,7 @@ export function Discover() {
               />
             </div>
 
-            {suggestions.length>0 && <div className="filter-tabs business-keywords" aria-label="业务建议词">{suggestions.map(term=><button type="button" key={term} onClick={()=>setKeyword(term)}>{term}</button>)}</div>}
+            {suggestions.length>0 && <div className="filter-tabs business-keywords" aria-label="业务建议词"><span className="suggestion-label">建议词 · 待验证</span>{suggestions.map(term=><button type="button" key={term} onClick={()=>setKeyword(term)}>{term}</button>)}</div>}
             <label className="field-label" htmlFor="search-platform">
               数据平台
             </label>

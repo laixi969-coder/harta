@@ -103,6 +103,13 @@ try{
   await ledgerGroup.getByText(/同期还有 1 行待确认作品来源/).waitFor();
   await ledgerGroup.getByText('归因订单数 1',{exact:true}).first().waitFor();
   await ledgerGroup.getByText('全部指标与来源',{exact:true}).click();
+  const trial=ledgerGroup.locator('.review-experiment');
+  await trial.getByText(/下一次试什么 · 归因订单数/).waitFor();
+  await trial.getByRole('button',{name:'编辑这条假设'}).click();
+  const hypothesis=ledgerGroup.locator('[data-cm-form=account-review-memory] [name=text]');
+  await hypothesis.waitFor();
+  assert.equal(await hypothesis.inputValue(),await trial.locator('p').innerText());
+  assert.equal((await workspace()).customers[0].creatorMemories.length,1,'Editing a test does not save it');
   await ledgerGroup.getByText(/退款金额（元） 2.5/).waitFor();
   assert.equal(await review.evaluate(el=>el.scrollWidth<=el.clientWidth+2),true,'mobile review panel fits its viewport');
   await review.locator('[data-review-goal]').selectOption('spread');

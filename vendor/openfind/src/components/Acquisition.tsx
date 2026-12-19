@@ -134,7 +134,7 @@ export function Acquisition() {
             void start();
           }}
         >
-          {inputKind==='keyword' && suggestions.length>0 && <div className="filter-tabs business-keywords" aria-label="业务建议词">{suggestions.map(s=><button type="button" key={s} onClick={()=>setKeyword(s)}>找 {s} 的需求</button>)}</div>}
+          {inputKind==='keyword' && suggestions.length>0 && <div className="filter-tabs business-keywords" aria-label="业务建议词"><span className="suggestion-label">建议词 · 待验证</span>{suggestions.map(s=><button type="button" key={s} onClick={()=>setKeyword(s)}>找 {s} 的需求</button>)}</div>}
           <details><summary>业务匹配与排除条件（选填）</summary>{([['serviceArea','服务范围'],['needTerms','需求词（逗号分隔，命中任一）'],['excludeTerms','排除词（逗号分隔）']] as const).map(([key,label])=><label key={key}>{label}<input maxLength={key==='serviceArea'?100:300} value={fit[key]} onChange={e=>setFit({...fit,[key]:e.target.value})}/></label>)}<p>只按评论原文筛选。服务地点未确认时保持待核实，不把 IP 属地当作居住地。</p></details>
           <div className="acquisition-fields">
             <label>

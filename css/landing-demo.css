@@ -1,0 +1,121 @@
+/* Keep the landscape behind the first real decision. */
+.hero.wrap { min-height:100svh; padding:112px 32px 36px; gap:24px; flex-direction:column; color:#19382e }
+.hero .hero-copy {width:100%;max-width:960px}
+.hero h1.heading-1 {margin:14px auto 0;font-size:clamp(36px,4.6vw,64px);line-height:1.18;letter-spacing:-.045em}
+.hero h1 span {display:inline-block}
+.hero .landscape-scene img {object-position:50% 66%}
+.hero .hero-description {margin:14px auto 0;color:#19382e;max-width:650px;text-wrap:balance}
+.hero .hero-visual {position:absolute;inset:0;width:100%;height:100%;max-width:none;z-index:-1;pointer-events:none}
+.hero .landscape-scene:after {background:linear-gradient(#f7faf5ab,#fbfbf549 53%,#f6f8f0e6)}
+.hero .landscape-toggle {left:auto;right:20px;bottom:16px;transform:none;min-height:44px}
+.hero-access {display:flex;align-items:center;justify-content:center;gap:20px;flex-wrap:wrap}
+.hero-access a {margin:0;font-weight:600;display:inline-flex;align-items:center;min-height:44px}
+.hero-access a:not(.primary) {text-decoration:underline;text-underline-offset:4px}
+.hero-access .hero-footnote {margin:0;color:#334b3d}
+#try-harta {width:min(100%,1136px);text-align:left;background:#fffefa;box-shadow:0 20px 60px -32px #182f2490;border:1px solid #19382e2b;border-radius:16px;overflow:hidden;line-height:1.6;--edge:#d9dfd8;--muted:#50635a}
+#try-harta :is(button,select){cursor:pointer;background:transparent;border:0;padding:0;color:inherit;font:inherit;min-height:44px}
+#try-harta :is(button,select,a):focus-visible,.hero-access a:focus-visible {outline:3px solid #257ab1;outline-offset:2px}
+.example-head,.example-actions {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.example-head {border-bottom:1px solid var(--edge);padding:5px 30px}
+.example-head label {font-size:15px;font-weight:650}
+#try-harta .example-head select {padding-right:6px;min-height:44px}
+.example-head span,.example-comments h2,#try-harta small {color:var(--muted);font-size:13px}
+.example-body {display:grid;grid-template-columns:42% 58%}
+.example-comments {background:#f7f8f3;padding:22px 20px;border-right:1px solid var(--edge)}
+.example-comments h2 {margin:0 12px 12px;font-weight:600}
+#try-harta [data-comment] {display:flex;width:100%;align-items:baseline;gap:12px;text-align:left;border-radius:8px;padding:14px 12px;font-size:16px}
+#try-harta [data-comment]+[data-comment] {margin-top:6px}
+#try-harta [data-comment]:after {content:"↗";margin-left:auto}
+#try-harta [data-comment] small {font:12px ui-monospace,monospace;color:inherit}
+#try-harta [data-comment]:hover {background:#e9efe8}
+#try-harta [data-comment][aria-pressed=true] {color:white;background:#19382e}
+.example-answer {display:flex;flex-direction:column;min-width:0;padding:10px 30px 20px}
+.example-answer [role=group] {display:flex;gap:24px;font-size:15px;border-bottom:1px solid var(--edge)}
+#try-harta [data-example] {border-bottom:3px solid transparent;color:var(--muted)}
+#try-harta [data-example][aria-pressed=true] {border-color:#1b533f;color:#19382e;font-weight:650}
+.example-answer h3 {font-size:clamp(21px,2vw,27px);line-height:1.35;margin:16px 0 8px}
+.example-answer p {font-size:15px;color:#354c42;white-space:pre-line;margin:0;overflow-wrap:anywhere}
+.example-answer [data-result] {flex:1;min-height:215px}
+.example-answer [data-result] div {margin-top:14px;background:#eff3ec;padding:12px 16px;border-radius:6px}
+.example-answer [data-result] small {display:block;margin-bottom:3px;font-weight:600}
+.example-actions {margin-top:16px;justify-content:flex-start;gap:20px}
+#try-harta [data-next] {background:#1b533f;color:white;padding:9px 18px;border-radius:7px;font-size:15px;font-weight:600}
+#try-harta [data-next]:hover {background:#10382b}
+.example-actions a {font-size:14px;font-weight:600;display:inline-flex;align-items:center;min-height:44px}
+.example-actions a:hover,#try-harta [data-example]:hover {text-decoration:underline;text-underline-offset:4px}
+@media(max-width:900px){
+  .hero.wrap {padding:100px 22px 72px;gap:20px}
+  .example-head {padding:3px 18px}
+  .example-comments {padding:16px 10px}
+  .example-answer {padding:8px 18px 16px}
+  .example-answer [role=group] {gap:16px}
+  #try-harta [data-comment] {font-size:15px;gap:8px}
+}
+@media(max-width:720px){
+  .hero.wrap {padding:95px 16px 78px;gap:16px}
+  .hero .eyebrow {font-size:12px}
+  .hero h1.heading-1 {font-size:clamp(30px,8.4vw,42px);margin-top:9px}
+  .hero h1 span {display:block}
+  .hero .hero-description {font-size:14px;line-height:1.5;margin-top:10px}
+  .example-body {grid-template-columns:100%}
+  .example-head {gap:4px;flex-wrap:wrap;padding:3px 14px}
+  .example-head label {font-size:14px}
+  .example-head span {font-size:12px}
+  .example-comments {border-right:0;border-bottom:1px solid var(--edge);padding:12px 10px 10px}
+  .example-comments h2 {font-size:12px;margin:0 6px 6px}
+  #try-harta [data-comment] {font-size:14px;padding:8px;gap:7px;line-height:1.5}
+  #try-harta [data-comment]+[data-comment] {margin-top:0}
+  .example-answer {padding:4px 16px 16px}
+  .example-answer h3 {margin-top:12px;font-size:20px}
+  .example-answer [role=group],.example-answer p {font-size:14px}
+  .example-answer [data-result] {min-height:0}
+  .example-answer [data-result] div {margin-top:10px;padding:10px 12px}
+  .example-actions {gap:12px;margin-top:12px;flex-wrap:wrap}
+  #try-harta [data-next] {padding:9px 12px;font-size:14px}
+  .hero-access {gap:8px 18px}
+  .hero-access .hero-footnote {flex-basis:100%}
+  .hero .landscape-toggle {right:50%;transform:translateX(50%);white-space:nowrap}
+}
+@media(max-width:370px){
+  .site-header {padding-inline:12px}
+  .site-header .nav {gap:10px;padding-inline:12px}
+  .site-header .nav-login {white-space:nowrap;flex:none}
+  .site-header .brand-logo {width:111px;height:auto}
+  .hero.wrap {padding-inline:10px}
+  .example-answer [role=group] {justify-content:space-between;gap:6px;font-size:13px}
+  .example-head {padding:4px 10px}
+  .example-head span {font-size:11px}
+}
+
+/* The two paths share the example selected at the top of the page. */
+#try-harta {scroll-margin-top:105px}
+#paths .paths-description {display:grid;gap:12px}
+#paths .paths-description p {margin:0}
+#paths .path-top a {display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px}
+#paths .path-top a::after {content:"";position:absolute;inset:0}
+#paths .path {position:relative}
+#paths .path:has(a:focus-visible) {outline:3px solid #1b533f;outline-offset:3px}
+#paths .path:has(a:hover) {background:#fffefa}
+.section#paths,.stories .story,.workflow,.faq {min-height:auto}
+.section#paths {background:#f7f8f1}
+#paths .path {background:#e6eee2;border:0}
+#paths .path-content {background:#f2ebd9}
+.stories .story {min-height:min(74svh,760px);gap:clamp(48px,7vw,120px);padding:100px max(32px,calc((100vw - 1160px)/2));text-align:left}
+.stories .story-copy {flex:1;min-width:0;align-items:flex-start;max-width:500px}
+.stories .story-reverse .story-copy {order:2}
+.story-sample {flex:1;max-width:515px;background:#fffefaf5;padding:clamp(24px,3vw,44px);border-radius:12px;line-height:1.7;color:#19382e;box-shadow:0 16px 50px -35px #1c3026a6}
+.story-sample small {font-weight:600;color:#50635a;font-size:13px}
+.story-sample blockquote {margin:12px 0 28px;border-left:3px solid #749379;font-size:clamp(17px,1.5vw,21px);padding-left:16px}
+.story-sample h3 {margin:8px 0;font-size:clamp(20px,1.8vw,26px);line-height:1.4}
+.story-sample p {font-size:16px;white-space:pre-line;margin:0 0 16px;text-wrap:pretty}
+.story-sample a {display:inline-flex;align-items:center;min-height:44px;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+@media(min-width:601px) and (max-width:900px){#paths .paths-description {grid-column:2}}
+@media(max-width:800px){
+  .stories .story {flex-direction:column;gap:28px;padding:76px 20px 60px}
+  .stories .story-copy,.story-sample {flex:initial;width:100%;max-width:560px}
+  .stories .story-reverse .story-copy {order:0}
+  .story-sample {padding:22px}
+  .story-sample p {font-size:15px}
+  .story-sample blockquote {margin-bottom:18px}
+  #try-harta {scroll-margin-top:82px}
+}

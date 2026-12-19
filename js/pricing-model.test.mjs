@@ -1,7 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { monthlyEstimate, openingChecklist, PLANS } from './pricing-model.js';
+import { taskBudget, monthlyEstimate, openingChecklist, PLANS } from './pricing-model.js';
 
 describe('monthly pricing and user-controlled resource budgets', () => {
+  it('computes monthly resource budgets from user supplied per-task costs', () => {
+    expect(taskBudget('17', '0.11')).toBe('1.87');
+    expect(taskBudget('0', '')).toBe('0');
+    for (const pair of [['1', ''], ['-4', '2'], ['2.5', '3'], ['1','0.005'], ['999999', '2']]) {
+      expect(() => taskBudget(...pair)).toThrow();
+    }
+  });
   it('keeps software fees distinct from resource budgets and calculates in cents', () => {
     expect(PLANS.map(p => p.monthlyCents)).toEqual([9900, 29900, 79900]);
     const estimate = monthlyEstimate('business', { model: '50.10', data: '0.20', image: '0' });

@@ -11,7 +11,7 @@ import { studioAcquisitionOverview, studioCreationEntrances } from './studio-ove
 import { CREATION_ENTRIES, DISTRIBUTION_INTENTS, creationIntentLabel } from './creation-intent.js';
 import {officialObservations} from './official-observations.js';
 import {orderReviewPanel,handleOrderReview,clearOrderPreview} from './order-review-ui.js';
-import { accountReviewSuggestions } from './account-review-suggestions.js';
+import { accountReviewSuggestions, reviewExperiment } from './account-review-suggestions.js';
 import { filterReviewWindows } from './account-review-window.js';
 import { isRealEvidence, isResearchComment } from './evidence-kind.js';
 import { priorPublicationOutcome, carriedCsvMetrics, csvCriteria, metricSourceText } from './account-csv-carry.js';
@@ -91,11 +91,15 @@ export function setContentWorkspaceTab(tab){contentTabs.set(ctx?.getBusiness?.()
 export function contentWorkspaceTab(){return contentTabs.get(ctx?.getBusiness?.()||businessId)||'library';}
 function today(){
   const c=customer(), next=nextAction(c,data(),ws().contentStates || {}), packs=[...(c.drops||[]),...(c.packs||[])];
-  const empty=!packs.length && !['works','signals','leads','publications'].some(key=>rows(key).some(isRealEvidence));
-  const start=empty?`<section class="studio-first-actions" aria-label="开始经营">${button('go-prospecting','找第一条需求','',true)}${button('content','做第一篇内容','',true)}</section>`:`<section class="cm-next studio-action-strip"><div><h2>${esc(next.title)}</h2>${next.note?`<p>${esc(next.note)}</p>`:''}</div>${button(next.action,next.label,next.id,true)}</section>`;
-  return heading('经营总览','')+start+studioAcquisitionOverview(c,data(),ws().contentStates)+`
+  const empty=!packs.some(isRealEvidence) && !c.demandTopics?.length && !c.topicBoard?.length &&
+    !['works','signals','leads','publications'].some(key=>rows(key).some(isRealEvidence));
+  const start=empty?`<section class="first-tasks" aria-label="开始经营">
+    <div><h2>主动获客</h2>${button('go-prospecting','找第一条需求','',true)}${button('import-needs','导入已有需求')}</div>
+    <div><h2>内容创作</h2>${button('content','做第一篇内容','',true)}${button('go-content-home','查看创作方式')}</div>
+  </section>`:`<section class="cm-next studio-action-strip"><div><h2>${esc(next.title)}</h2>${next.note?`<p>${esc(next.note)}</p>`:''}</div>${button(next.action,next.label,next.id,true)}</section>`;
+  return heading('经营总览','')+start+(empty?'':studioAcquisitionOverview(c,data(),ws().contentStates))+`
     <div class="cm-convergence">${button('go-conversations','查看客户跟进')}</div>
-    ${followupQueue()}
+    ${empty?'':followupQueue()}
     <details class="cm-panel" data-cm-detail="${businessId}:all-results"><summary>全部业务结果</summary>${resultCards()}</details>
     ${packs.some(p=>p.productReview?.required)?`<section class="cm-panel"><h2>资料更新后，核对待用内容</h2>${packs.filter(p=>p.productReview?.required).map(p=>`<article class="cm-row"><strong>${esc(p.title||'内容批次')}</strong>${button('open-pack','核对内容',p.id)}</article>`).join('')}</section>`:''}
     <details class="cm-support" data-cm-detail="${businessId}:business-support"><summary>补充业务资料</summary><div class="acts">${button('go-products','维护产品与服务')}${button('knowledge','查看业务资料')}${button('keyword-scope','领域关键词',JSON.stringify(['领域',c.hunt||'']))}${button('keyword-scope','品牌关键词',JSON.stringify(['品牌',c.name]))}</div>${businessForm()}</details>`;
@@ -109,8 +113,10 @@ function contentHome(){
   const tabs=[['library','内容库'],['schedule','排期与直播'],['review','账号复盘'],['ideas','选题与雷达']];
   const tabPanel=(id,html)=>`<div id="content-panel-${id}" class="cm-content-tab-panel" role="tabpanel" aria-labelledby="content-tab-${id}" ${activeTab===id?'':'hidden'}>${html}</div>`;
   return heading(activeTab==='review'?'账号复盘':'内容创作','')+`
+    <div class="creation-tools" ${activeTab==='review'?'hidden':''}>
     <div class="cm-content-toolbar"><div class="acts">${button('content',packs.length?'创作新内容':'开始创作','',true)}${button('creator-profile','创作者资料')}${button('contact-entry','咨询承接')}${button('creation-standards','创作标准')}<button type="button" class="btn ghost" data-acq-page="studio">作品草稿</button></div></div>
     ${studioCreationEntrances()}
+    </div>
     <div class="cm-content-tabs" role="tablist" aria-label="内容工作区">${tabs.map(([id,label])=>`<button type="button" id="content-tab-${id}" role="tab" data-cm="content-tab" data-content-tab="${id}" data-id="${id}" aria-selected="${activeTab===id}" aria-controls="content-panel-${id}" tabindex="${activeTab===id?'0':'-1'}">${label}</button>`).join('')}</div>
     ${tabPanel('library',`<section class="cm-panel cm-content-library" id="content-library" tabindex="-1"><h2>内容库</h2>${packPage.items.map(p=>`<article class="cm-row"><div><strong>${esc(p.title||'内容批次')}</strong><p>${esc(p.date||p.createdAt||'')} · ${esc((p.battlefields||[]).join('、'))}</p>${creationIntentLabel(p.origin)?`<p class="meta">创作用途：${esc(creationIntentLabel(p.origin))}</p>`:''}</div>${button('open-pack','查看与制作',p.id)}</article>`).join('')||'<p class="cm-library-empty">暂无作品。</p>'}<p role="status">共 ${packPage.total} 个批次 · 第 ${packPage.page+1} / ${packPage.pages} 页</p><div class="acts">${packPage.page>0?button('content-pack-page','上一页',String(packPage.page-1)):''}${packPage.page+1<packPage.pages?button('content-pack-page','下一页',String(packPage.page+1)):''}</div></section>
 <details class="cm-panel" id="content-production" tabindex="-1" data-cm-detail="${esc(`${businessId}:production-create`)}"><summary>新建脚本或直播场次 / 公众号长文</summary>${form('production-create',`${field('title','主题（公众号最多64字，其他平台最多20字）','',true,'text',64)}${select('platform','平台',['小红书','抖音','视频号','公众号'])}${submit('新建并打开')}`)}</details>
@@ -121,7 +127,7 @@ ${wechatArticlesView(businessId,rows('works'))}
 <section class="cm-panel" id="content-live" tabindex="-1"><h2>直播排期与复盘</h2><p class="meta">直播时间按填写时的本地时间显示；排期、复盘和手工统计在作品的制作草稿中维护。咨询人数为汇总数字，不会自动创建联系人。复制场次会沿用脚本，时间和统计需重新填写。</p>${livePlans.length?livePlans.map(p=>`<article class="cm-row"><div><strong>${esc(p.title)}</strong><p>${p.time?esc(p.time.replace('T',' ')):'未排期'} · ${p.review?'已记录复盘':'待复盘'}</p><p class="meta">进场 ${esc(p.metrics.attendance ?? '未记录')} · 留存 ${esc(p.metrics.retained ?? '未记录')} · 咨询 ${esc(p.metrics.inquiries ?? '未记录')} · 有效咨询 ${esc(p.metrics.qualified ?? '未记录')}</p><p class="meta">留存 / 进场：${esc(p.metrics.retention)} · 有效咨询 / 咨询：${esc(p.metrics.qualifiedShare)}（手工统计，同口径时可参考）</p><p class="meta">已人工关联咨询 ${p.messageCount} 条 / ${p.contacts} 个联系人记录，与手工汇总可能重叠。</p>${p.linkedContacts.length?`<div class="acts">${p.linkedContacts.slice(0,5).map(l=>button('open-contact-history',`查看 ${l.name}`,l.id)).join('')}${p.linkedContacts.length>5?button('go-conversations',`还有 ${p.linkedContacts.length-5} 位，查看客户跟进`):''}</div>`:''}</div><div class="acts">${button('open-live','查看场次',p.id)}${button('duplicate-live','复制为新场次',JSON.stringify([p.packId,p.platform,p.index,p.version]))}${button('new-live-inquiry','登记直播咨询',p.id)}</div></article>`).join(''):'<p>暂无直播排期。可在作品制作稿中设置时间。</p>'}</section>`)}
     ${tabPanel('review',`${ownAccountReview(c)}
 ${publicationReviewPanel()}`)}
-    ${tabPanel('ideas',`${problemObservationView(c)}${topicBoardView(c,topicBoardStates.get(c.id)||{})}${demandTopics()}
+    ${tabPanel('ideas',`${recentTopics(c)}${problemObservationView(c)}${topicBoardView(c,topicBoardStates.get(c.id)||{})}${demandTopics()}
 <section class="cm-panel" id="content-radar" tabindex="-1"><h2>内容雷达</h2>${shortFinder(c.id)}<div class="acts">${button('benchmark-groups','管理对标账号与作品')}</div><p class="meta">从本业务已保存的国内平台、TikTok、Instagram 和 YouTube 作品中，按业务介绍和创作者资料的词语匹配；不是热度排名，也不代表能带来线索。已检查 ${radar.sampleSize} 条${radar.truncated?'（最多最近 500 条）':''}；本周选题共安排 ${weeklyTopics}/5（含其他来源）。海外作品可作为参考，安排后默认制作小红书内容，请在选题库调整目标平台。</p><label>查看平台<select data-radar-filter aria-label="筛选雷达平台">${opts([['all','全部平台'],['小红书','小红书'],['抖音','抖音'],['公众号','公众号'],['TikTok','TikTok'],['Instagram','Instagram'],['YouTube','YouTube']],radarPlatform)}</select></label>${workImportPanel(c,'reference')}${panel('radar-import','粘贴参考样本',form('radar-import',`${select('platform','样本平台',['小红书','抖音','公众号','TikTok'])}${area('text','每条首行为标题，其余为正文；小红书和抖音样本以空行分隔，公众号文章以单独一行 --- 分隔','',true,40000)}<p class="meta">一次最多10条，每条标题最多300字、正文最多3000字；粘贴的样本及来源需自行核对，不会自动视为客户线索。</p>${submit('导入样本')}`))}${radar.items.length?radar.items.map(radarRow).join(''):`<p>${radar.hasProfile?'暂无匹配作品。可以先从主动获客读取或导入作品，再回来查看。':'先在业务资料或创作者资料中补充行业、受众和内容方向。'}</p>`}${radar.moreCandidates.length?`<details data-cm-detail="${esc(`${businessId}:radar-more`)}"><summary>更多候选（${radar.moreCandidates.length}）</summary>${radar.moreCandidates.map(radarRow).join('')}</details>`:''}${radar.discarded.length?`<details data-cm-detail="${esc(`${businessId}:radar-discarded`)}"><summary>已舍弃的作品（${radar.discarded.length}）</summary>${radar.discarded.map(w=>`<p>${esc(w.title||'未命名作品')} <label>恢复<select data-radar-work="${esc(w.id)}" data-radar-customer="${esc(c.id)}" data-previous="discard">${opts([['discard','已舍弃'],['reset','恢复候选'],['parked','移到待定']], 'discard')}</select></label></p>`).join('')}</details>`:''}</section>`)}
   `;
 }
@@ -154,11 +160,14 @@ function ownAccountReview(c){
   const memoryCard=g=>{
     const selection={accountId:g.accountId,platform:g.platform,start:g.start,end:g.end,seriesId:g.seriesId||'',filterGoal:g.filterGoal||''},id=JSON.stringify(selection);
     const canSave=g.rows.length<=200 && g.rows.every(r=>r.outcomeId);
-    const suggestions=accountReviewSuggestions(g);
+    const suggestions=accountReviewSuggestions(g),trial=reviewExperiment(g,suggestions);
+    const metric=GROWTH_GOALS[g.filterGoal||g.rows[0]?.goal]?.metric;
+    const experiment=trial ? `<div class="review-experiment"><strong>下一次试什么 · ${esc(trial.label)}</strong><p>${esc(trial.hypothesis)}</p>${canSave?button('plan-experiment','编辑这条假设',trial.id):''}</div>`
+      : metric ? `<p class="meta">要按本篇目标对照，请为至少两篇作品补齐同口径的${esc(METRICS[metric])}。</p>` : '';
     const suggestionPanel=suggestions.length?`<details class="cm-review-suggestions"><summary>查看按数据整理的复盘建议（${suggestions.length}）</summary><p class="meta">根据当前记录提出下一步测试方向；请先核对统计口径与发布条件，选择后可修改。</p>${suggestions.map(s=>`<article><h4>${esc(s.label)}</h4><p>${esc(s.observation)}</p><p class="meta">下一步：${esc(s.hypothesis)}</p>${button('use-account-suggestion','填入此建议（替换输入框）',s.id)}</article>`).join('')}</details>`:'';
     const rowsView=g.rows.map(r=>`<div class="review-work-result"><strong>${esc(r.title)}</strong><span>${esc(reviewGoalResult(r))}</span>${r.creatorPack||r.contentJob?`<small>${r.creatorPack?'打法：'+esc(reviewPackText(r)):''} ${r.contentJob?'内容任务：'+esc(reviewJobText(r)):''}</small>`:''}</div>`).join('');
     const detail=g.rows.map(r=>`<p><b>${esc(r.title)}</b> · ${esc(reviewMetricText(r))}<br><small>${esc(r.source||'来源待补')}${r.creatorPack?'':' · 打法：未记录打法'} · ${r.revision?'版本 '+esc(String(r.revision).slice(0,12)):'版本未记录'}</small></p>`).join('');
-    return `<article class="review-period"><header><strong>${esc(g.accountName)} · ${esc(g.platform)}</strong><small>${esc(g.start)} 至 ${esc(g.end)}${g.seriesId?' · 订单对账':''}</small></header>${g.pendingAttribution?'<p class="meta">仅对照已归属流水。该店同期还有 '+esc(g.pendingAttribution)+' 行待确认作品来源。</p>':''}${rowsView}<details data-cm-detail="${esc(`${businessId}:review-metrics:${id}`)}"><summary>全部指标与来源</summary>${detail}</details>${canSave?panel(`account-review-memory:${id}`,'写下复盘假设',form('account-review-memory',`<input type="hidden" name="selection" value="${esc(id)}"><input type="hidden" name="basis" value="${esc(comparisonEvidence(g))}">${suggestionPanel}${area('text','下一步准备验证什么？（可选建议后修改）','',true,1000)}${button('refresh-account-evidence','我已重新核对当前对照')}<p class="meta">保存的是你的假设和本次数据快照，不代表平台已核验，也不证明数据差异的原因。</p>${submit('采用为创作记忆')}`,id)):'<p class="meta">本组超过200条或缺少记录标识，暂不能保存为记忆。</p>'}</article>`;
+    return `<article class="review-period"><header><strong>${esc(g.accountName)} · ${esc(g.platform)}</strong><small>${esc(g.start)} 至 ${esc(g.end)}${g.seriesId?' · 订单对账':''}</small></header>${g.pendingAttribution?'<p class="meta">仅对照已归属流水。该店同期还有 '+esc(g.pendingAttribution)+' 行待确认作品来源。</p>':''}${experiment}${rowsView}<details data-cm-detail="${esc(`${businessId}:review-metrics:${id}`)}"><summary>全部指标与来源</summary>${detail}</details>${canSave?panel(`account-review-memory:${id}`,'写下复盘假设',form('account-review-memory',`<input type="hidden" name="selection" value="${esc(id)}"><input type="hidden" name="basis" value="${esc(comparisonEvidence(g))}">${suggestionPanel}${area('text','下一步准备验证什么？（可选建议后修改）','',true,1000)}${button('refresh-account-evidence','我已重新核对当前对照')}<p class="meta">保存的是你的假设和本次数据快照，不代表平台已核验，也不证明数据差异的原因。</p>${submit('采用为创作记忆')}`,id)):'<p class="meta">本组超过200条或缺少记录标识，暂不能保存为记忆。</p>'}</article>`;
   };
   const memories=(c.creatorMemories||[]).filter(m=>m.active && m.kind==='account-review').map(m=>`<article class="cm-row"><div><strong>${esc(m.text)}</strong><p class="meta">${esc(m.source)} · ${accountMemoryCurrent(c,m,allComparisons)?'当前证据可用':'对照已变化，暂停用于创作'}</p><details><summary>查看保存时的依据</summary>${(m.evidence?.rows||[]).map(r=>`<p>${esc(r.title)}：${esc(reviewMetricText(r))} · 打法：${esc(reviewPackText(r))} · 内容任务：${esc(reviewJobText(r))} · ${esc(r.source)}</p>`).join('')}</details></div>${form('retire-account-memory',submit('停用记忆'),m.id)}</article>`).join('');
   const importForm=accounts.length?form('owned-publication',`${select('accountId','选择发布账号',accounts.map(a=>[a.id,`${a.platform} · ${a.name}`]))}${field('title','作品标题','',true,'text',200)}${field('url','实际作品链接','',true,'url',2000)}${field('publishedAt','实际发布时间','',true,'datetime-local')}${area('body','正文或口播（选填）','',false,12000)}${select('goal','发布目标',Object.entries(GROWTH_GOALS).map(([key,g])=>[key,g.label]),growthGoal(c))}<label class="cm-check"><input type="checkbox" name="confirmed" required>我确认这是上述账号实际发布的作品</label>${submit('登记作品')}`):'<p>请先在下方登记自己的发布账号。</p>';
@@ -182,7 +191,7 @@ function ownAccountReview(c){
   const periodFilter=`<label>发布目标<select data-review-goal>${opts([['','全部目标'],...Object.entries(GROWTH_GOALS).map(([key,g])=>[key,g.label])],focus)}</select></label><div class="acts" role="group" aria-label="按统计结束日期筛选">${[['all','全部'],[7,'近 7 天'],[30,'近 30 天'],[90,'近 90 天']].map(([value,label])=>`<button type="button" class="btn ${value===reviewWindow?'':'ghost'}" data-cm="review-window" data-id="${value}" aria-pressed="${value===reviewWindow}">${label}</button>`).join('')}</div>`;
   const compare=visibleComparisons.length?visibleComparisons.map(memoryCard).join(''):comparisons.length?'<p>所选时间内没有符合条件的对照；可查看全部记录。</p>' : focus?'<p>请为同一账号的两篇作品登记「'+esc(GROWTH_GOALS[focus].label)+'」目标的同窗口数据，或选择全部目标。</p>':'<p>同一账号有两篇作品登记相同统计窗口的效果后，可在这里对照。</p>';
   return `<section class="cm-panel" id="content-review" tabindex="-1" aria-label="账号复盘">
-    <div class="review-heading"><h2>账号复盘</h2>${button('review-open-form',firstAction[1],firstAction[0],true)}</div>
+    <div class="review-heading"><h2>发布效果</h2>${button('review-open-form',firstAction[1],firstAction[0],true)}</div>
     <h3>同账号、同窗口对照</h3>${allComparisons.length||focus?periodFilter:''}
     <p class="meta" role="status">${visibleComparisons.length?'按已录入的统计结束日期筛选 · '+visibleComparisons.length+' 组对照':''}</p>${compare}
     ${panel('owned-account','登记发布账号',form('review-account',`${select('platform','平台',['小红书','抖音','视频号','公众号','TikTok'])}${field('name','账号名称','',true,'text',200)}${submit('登记账号')}`))}${accountAudiencePanel(c,accounts)}${officialCandidates}${panel('owned-import','登记自己已发布的作品',importForm)}${workImportPanel(c,'owned',accounts)}${csvImport}${csvResult}${orderReviewPanel(c,qualificationUI)}${officialHistory}${panel('account-review-memories','已采用的账号复盘记忆',memories||'<p>尚无已采用的账号复盘记忆。</p>')}${cards||'<p>暂无手工登记的自有作品。</p>'}${button('owned-review-export','导出自有作品与效果记录')}</section>`;
@@ -206,11 +215,43 @@ function contentCalendar(c){
   };
   return `<section class="cm-panel" id="content-calendar" tabindex="-1" aria-label="内容与直播排期"><h2>内容与直播排期</h2><p class="meta">按本地日期查看；只记录计划，不会自动发布或开播。直播时间在作品制作草稿中维护。</p>${calendarMonthView(items,todayKey,days)}${pastPlans.length?panel('calendar-past',`过去的计划待核对（${pastPlans.length}）`,`<p class="meta">计划日期已过且本地状态仍待筛选或已选用；请核对是否实际发布。拆分字段可能分别列出，不包含直播和暂不用内容。</p>${pastPlans.slice(0,10).map(pastRow).join('')}${pastPlans.length>10?`<details><summary>更早的计划（${pastPlans.length-10}）</summary>${pastPlans.slice(10).map(pastRow).join('')}</details>`:''}`):''}<div class="acts">${button('calendar-week','上一周','-1')}${button('calendar-week','本周','0')}${button('calendar-week','下一周','1')}</div><p role="status">${esc(days[0])} 至 ${esc(days[6])}</p><div aria-label="本周平台与形式"><p class="meta">以下为本周有日期的作品记录，含已发布的历史排期；同一作品的不同字段只计一次，暂不用不计。不代表平台实际发布或效果。</p>${coverage.map(r=>`<p><strong>${esc(r.platform)}</strong> · 图文 ${r.image} · 短视频 ${r.video} · 长文 ${r.article} · 直播 ${r.live} · 形式未标注 ${r.unknown}<br><span class="meta">流量 ${r.goals.reach} · 传播 ${r.goals.spread} · 有效线索 ${r.goals.leads} · 流量与线索 ${r.goals.reach_leads} · 成交 ${r.goals.sales} · 目标未标注 ${r.goals.unknown}<br>内容任务：流量 ${r.jobs.traffic} · 获客 ${r.jobs.lead} · 引流 ${r.jobs.divert} · 转化 ${r.jobs.convert} · 未标注 ${r.jobs.unknown}</span></p>`).join('')}<p>${esc(weeklyJobSuggestion(coverage))}</p>${button('calendar-topics','去选题库安排内容')}</div><div class="cm-calendar-week">${days.map((day,i)=>`<section class="cm-calendar-day" data-calendar-day="${esc(day)}" tabindex="-1"><h3>${['周一','周二','周三','周四','周五','周六','周日'][i]} · ${esc(day.slice(5))}${day===todayKey?' · 今天':''}</h3>${items.filter(x=>x.date===day).map(card).join('')||'<p class="meta">暂无安排</p>'}</section>`).join('')}</div>${panel('calendar-unscheduled',`待排期内容（${candidates.length}）`,candidates.length?candidates.map(card).join(''):'<p>暂无待排期的平台作品。</p>')}<p class="meta">直播请先在作品制作区选择直播、填写时间并保存；排期后可在此调整。</p></section>`;
 }
+// Only a previously confirmed anonymous title can enter this single brief.
+export async function writeSavedTopic(customerId, source) {
+  if (customerId !== ctx.getBusiness()) return;
+  const match = (customer()?.demandTopics || []).find(t => source.id ? t.id === source.id :
+    t.evidenceId === source.evidenceId && t.kind === source.kind && (t.leadId || '') === (source.leadId || '') &&
+    t.title === source.topic.trim().replace(/\s+/g, ' '));
+  if (!match || customer()?.id !== customerId) return ctx.toast('选题已变化，请重新查看');
+  if (!await ctx.openContent(customerId) || ctx.getBusiness() !== customerId) return;
+  const latest = customer()?.demandTopics?.find(t => t.id === match.id);
+  if (latest?.title !== match.title) return ctx.toast('选题已变化，请重新查看');
+  openDetails.add(customerId + ':create-content');
+  restore();
+  const form = document.querySelector('#cm-content-scope [data-cm-form=generate]');
+  if (form?.dataset.id !== customerId) return;
+  const {readerQuestion, problemKey} = form.elements;
+  if (readerQuestion.value.trim() && readerQuestion.value !== match.title &&
+      !window.confirm('本篇已有未提交的问题。替换为刚才的匿名选题？取消将保留原问题，选题仍在「选题与雷达」里。')) return;
+  if (problemKey) problemKey.value = '';
+  readerQuestion.value = match.title;
+  syncCreationForm(form);
+  stash();
+  readerQuestion.focus({preventScroll:true});
+  readerQuestion.scrollIntoView({block:'center'});
+  ctx.toast('已带入本篇，未修改长期创作方向');
+}
+
+function recentTopics(c) {
+  const topics = (c.demandTopics || []).slice(0, 3);
+  if (!topics.length) return '';
+  return `<section class="cm-panel recent-topics"><h2>最近保存的匿名选题</h2>${topics.map(t =>
+    `<div class="topic-row"><strong>${esc(t.title)}</strong>${button('write-topic','用这条创作',t.id)}</div>`).join('')}</section>`;
+}
 function demandTopics(){
  const pool=topicPools.get(businessId),c=customer(),comments=(c.demandTopics||[]).filter(t=>t.kind==='comment'),topics=pool?.topics||[],status=pool?.status||'候选';
  const topicCard=t=>`<article class="cm-row"><div><strong>${esc(t.angle)}</strong><p>${esc(t.source)} · ${esc(t.why||'待验证的内容方向')}</p>${t.evidence?.quote?`<blockquote>${esc(t.evidence.quote)}</blockquote>`:''}${t.evidence?.workTitle?`<p>来源作品：${esc(t.evidence.workTitle)}</p>`:''}</div><div class="acts">${t.status==='候选'?button('collect-topic','加入选题库',t.key)+button('use-topic','采用并创作',t.key)+button('skip-topic','暂时不用',t.key):button('reset-topic','恢复候选',t.key)}</div></article>`;
  const manage=comments.length?panel('manage-comment-topics',`管理评论灵感（${comments.length}）`,`<p class="meta">在此更正或移除匿名选题；已生成内容不会自动修改。</p>${comments.map(t=>panel(`manage-comment-topic-${t.id}`,t.title,topicRevisionForm(t,''))).join('')}`):'';
- return `<section class="cm-panel" id="content-demand" tabindex="-1"><h2>从真实需求选题</h2><p>采用选题后，加入当前业务的创作方向。</p>${c.painClusters?.staleReason?`<p class="cm-notice">${esc(c.painClusters.staleReason)} 旧归集已暂停进入选题池；历史方向不会自动修改。</p>`:''}${(c.benchmarkTeardowns||[]).some(t=>t.staleReason)?'<p class="cm-notice">部分对标拆解的评论依据已被排除，旧拆解已暂停进入选题池；已写入的创作方向需人工核对。</p>':''}${button('load-topics','查看 / 更新需求选题')}${pool?`<div class="acts" aria-label="选题状态">${['候选','已用','不用'].map(value=>button('topic-status',`${value}（${pool.counts[value]||0}）`,value,value===status)).join('')}</div>${status==='已用'?'<p class="meta">恢复候选不会移除已写入的创作方向或改动已生成内容。</p>':''}${topics.length?topics.slice(0,8).map(topicCard).join('')+(topics.length>8?panel(`more-demand-topics-${status}`,`本页更多选题（${topics.length-8}）`,topics.slice(8).map(topicCard).join('')):''):`<p>暂无${esc(status)}选题。</p>`}<p role="status">${esc(status)} ${esc(pool.total ?? topics.length)} 条 · 第 ${esc((pool.page||0)+1)} / ${esc(Math.max(1,Math.ceil((pool.total||0)/40)))} 页</p><div class="acts">${(pool.page||0)>0?button('topic-page','上一页',String(pool.page-1)):''}${(pool.page||0)+1<Math.ceil((pool.total||0)/40)?button('topic-page','下一页',String(pool.page+1)):''}</div>`:''}${manage}</section>`;
+ return `<section class="cm-panel" id="content-demand" tabindex="-1"><h2>从真实需求选题</h2><p>「采用并创作」会加入当前业务的长期创作方向。</p>${c.painClusters?.staleReason?`<p class="cm-notice">${esc(c.painClusters.staleReason)} 旧归集已暂停进入选题池；历史方向不会自动修改。</p>`:''}${(c.benchmarkTeardowns||[]).some(t=>t.staleReason)?'<p class="cm-notice">部分对标拆解的评论依据已被排除，旧拆解已暂停进入选题池；已写入的创作方向需人工核对。</p>':''}${button('load-topics','查看 / 更新需求选题')}${pool?`<div class="acts" aria-label="选题状态">${['候选','已用','不用'].map(value=>button('topic-status',`${value}（${pool.counts[value]||0}）`,value,value===status)).join('')}</div>${status==='已用'?'<p class="meta">恢复候选不会移除已写入的创作方向或改动已生成内容。</p>':''}${topics.length?topics.slice(0,8).map(topicCard).join('')+(topics.length>8?panel(`more-demand-topics-${status}`,`本页更多选题（${topics.length-8}）`,topics.slice(8).map(topicCard).join('')):''):`<p>暂无${esc(status)}选题。</p>`}<p role="status">${esc(status)} ${esc(pool.total ?? topics.length)} 条 · 第 ${esc((pool.page||0)+1)} / ${esc(Math.max(1,Math.ceil((pool.total||0)/40)))} 页</p><div class="acts">${(pool.page||0)>0?button('topic-page','上一页',String(pool.page-1)):''}${(pool.page||0)+1<Math.ceil((pool.total||0)/40)?button('topic-page','下一页',String(pool.page+1)):''}</div>`:''}${manage}</section>`;
 }
 function productForm(p,isSku=false){
   return form(isSku?'sku':'product',`${field('name',isSku?'规格名称':'产品或服务名称',p?.name||'',true)}${isSku?field('attributes','规格参数',p?.attributes||''):''}${area('facts','已确认的事实、适用场景与限制',p?.facts||'',false,8000)}<details class="cm-optional" data-cm-detail="${businessId}:price:${isSku?'sku':'product'}:${p?.id||'new'}"><summary>价格、有效期与推广状态（选填）</summary>${area('priceTerms',isSku?'价格、单位及适用条件（未知留空）':'基础价格与适用条件（有规格时使用规格报价）',p?.priceTerms||'')}${field('priceExpiresAt','报价有效至（长期有效可留空）',p?.priceExpiresAt?new Date(new Date(p.priceExpiresAt)-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16):'',false,'datetime-local')}${select('status','推广状态',[['active','正常使用'],['archived','停止推广，保留历史']],p?.status||'active')}</details>${field('source','资料来源（填写事实时必填）',p?.source||'')}<input type="hidden" name="baseRevision" value="${p?.revision||0}">${isSku?`<input type="hidden" name="productId" value="${esc(p?.productId||editProduct)}">`:''}${submit(p?.id?'保存修改':'添加')}`,p?.id||'','',isSku&&!p?.id?(p?.productId||editProduct):'');
@@ -226,9 +267,20 @@ function salesPlanView(plan,method){
   if(!plan)return '';
   return `<details class="cm-sales-plan"><summary>${esc(plan.name)} · ${method==='template'?'基础模板':'沟通建议'}</summary><p><strong>本轮目标：</strong>${esc(plan.goal)}</p><p>${esc(plan.rationale)}</p><p><strong>下一步：</strong>${esc(plan.nextStep)}</p>${plan.missing.map(t=>`<p class="meta">待核对：${esc(t)}</p>`).join('')}${plan.understanding?`<h4>客户说过什么</h4><p class="cm-quote">${esc(plan.understanding.currentQuestion||'暂无明确原话')}</p><p class="meta">${esc(plan.understanding.relationship)}</p>${plan.understanding.hypotheses.length?`<h4>还需要验证</h4>${plan.understanding.hypotheses.map(h=>`<p>${h.possibilities.map(esc).join('；')}。</p><p class="meta">${esc(h.resolution||h.question)}</p>`).join('')}<p class="meta">以下原因待核实。</p>`:''}`:''}<h4>本轮提供的依据</h4>${plan.references.map(r=>`<p class="meta">${esc(r.title)} · v${r.revision} · ${esc(r.source||'来源待补')}</p>${r.text?`<blockquote class="cm-evidence">${esc(r.text)}</blockquote>`:''}`).join('')||'<p class="meta">尚无产品资料，先澄清需求。</p>'}<p class="meta">${esc(plan.version)} · 建议不会自动改变阶段或标记成交。</p></details>`;
 }
+function firstResults(c) {
+  const first=c.firstResults,start=Date.parse(first?.startedAt);
+  if(!isRealEvidence(c) || !Number.isFinite(start))return '';
+  const elapsed=at=>{
+    const ms=Date.parse(at)-start;
+    if(!(ms>=0))return '未完成';
+    if(ms<60000)return '不到 1 分钟';
+    return ms<3600000 ? Math.floor(ms/60000)+' 分钟' : Math.floor(ms/3600000)+' 小时 '+Math.floor(ms/60000%60)+' 分钟';
+  };
+  return `<details class="cm-support"><summary>从建档到首次完成</summary><p>人工核实或排除需求 · ${elapsed(first.reviewedAt)}</p><p>保存通过制作检查的完整稿 · ${elapsed(first.draftAt)}</p></details>`;
+}
 function resultCards(){
  const r=businessResults(data(),businessId);
- return `<section class="cm-panel"><h2>当前业务结果</h2><div class="cm-result-grid">${[['已保存作品',r.works],['待核实需求',r.pending],['去重联系人',r.contacts],['当前有效联系人',r.qualified],['有发送记录的人',r.contacted],['有来信记录的人',r.replied],['登记成交的购买需求',r.wonNeeds],['登记成交人数',r.wonContacts]].map(([label,n])=>`<article><strong>${n}</strong><p>${label}</p></article>`).join('')}</div><p class="meta">仅当前业务累计记录；复制不算发送，成交由人工登记。曝光、收入及退款未核实，不记为零。不同阶段不相加，不据此推断转化率。</p><p class="meta">人工记录的咨询类型：购买 ${r.intents.buy.contacts} 人（标记成交 ${r.intents.buy.completed}） · 商务合作 ${r.intents.ad.contacts} 人（标记签约 ${r.intents.ad.completed}） · 私域承接 ${r.intents.divert.contacts} 人（标记转入 ${r.intents.divert.completed}） · 售后服务 ${r.intents.service.contacts} 人（已办结 ${r.intents.service.completed}）。同一联系人可能有多类，不相加；这些事项不自动计入上方购买成交。</p><details class="cm-support"><summary>按等级查看去重联系人</summary><div class="acts">${Object.entries(r.grades).filter(([,n])=>n>0).map(([code,n])=>button('grade-contacts',LEVEL[code]+' · '+n+' 人',code)).join('')||'暂无联系人'}</div></details>${closingGradesView(r.closedGrades)}${button('legacy','查看发布与来源记录')}</section>`;
+ return `<section class="cm-panel"><h2>当前业务结果</h2>${firstResults(customer())}<div class="cm-result-grid">${[['已保存作品',r.works],['待核实需求',r.pending],['去重联系人',r.contacts],['当前有效联系人',r.qualified],['有发送记录的人',r.contacted],['有来信记录的人',r.replied],['登记成交的购买需求',r.wonNeeds],['登记成交人数',r.wonContacts]].map(([label,n])=>`<article><strong>${n}</strong><p>${label}</p></article>`).join('')}</div><p class="meta">仅当前业务累计记录；复制不算发送，成交由人工登记。曝光、收入及退款未核实，不记为零。不同阶段不相加，不据此推断转化率。</p><p class="meta">人工记录的咨询类型：购买 ${r.intents.buy.contacts} 人（标记成交 ${r.intents.buy.completed}） · 商务合作 ${r.intents.ad.contacts} 人（标记签约 ${r.intents.ad.completed}） · 私域承接 ${r.intents.divert.contacts} 人（标记转入 ${r.intents.divert.completed}） · 售后服务 ${r.intents.service.contacts} 人（已办结 ${r.intents.service.completed}）。同一联系人可能有多类，不相加；这些事项不自动计入上方购买成交。</p><details class="cm-support"><summary>按等级查看去重联系人</summary><div class="acts">${Object.entries(r.grades).filter(([,n])=>n>0).map(([code,n])=>button('grade-contacts',LEVEL[code]+' · '+n+' 人',code)).join('')||'暂无联系人'}</div></details>${closingGradesView(r.closedGrades)}${button('legacy','查看发布与来源记录')}</section>`;
 }
 function followupQueue(){
  const result=actionPage(businessActions(data(),businessId),followupPages.get(businessId)||0);
@@ -354,8 +406,8 @@ function topicRevisionForm(t,leadId){
 }
 function demandTopicEditor(lead,kind,evidenceId,canCreate=true){
   const leadId=lead?.id || '',existing=(customer()?.demandTopics||[]).filter(t=>(t.leadId||'')===leadId&&t.kind===kind&&t.evidenceId===evidenceId);
-  const create=canCreate?form('demand-topic',`<input type="hidden" name="leadId" value="${esc(leadId)}"><input type="hidden" name="kind" value="${esc(kind)}"><input type="hidden" name="evidenceId" value="${esc(evidenceId)}">${field('topic','自己改写成匿名的选题','',true,'text',160)}<p class="meta">只把你填写的选题加入内容创作，不复制客户原话。请去掉昵称、联系方式、地址、订单号等身份信息。</p><label class="cm-check"><input type="checkbox" name="confirmed" required>我已去除客户身份和隐私</label>${submit('保存到需求选题')}`,evidenceId,'',kind):'<p class="meta">这条评论已不适合新建选题，可检查或移除已保存的选题。</p>';
-  const edits=existing.map(t=>topicRevisionForm(t,leadId)).join('');
+  const create=canCreate?form('demand-topic',`<input type="hidden" name="leadId" value="${esc(leadId)}"><input type="hidden" name="kind" value="${esc(kind)}"><input type="hidden" name="evidenceId" value="${esc(evidenceId)}">${field('topic','自己改写成匿名的选题','',true,'text',160)}<p class="meta">只把你填写的选题加入内容创作，不复制客户原话。请去掉昵称、联系方式、地址、订单号等身份信息。</p><label class="cm-check"><input type="checkbox" name="confirmed" required>我已去除客户身份和隐私</label><div class="acts"><button type="submit" class="btn ghost">保存到需求选题</button><button type="submit" class="btn" value="create">保存并创作</button></div>`,evidenceId,'',kind):'<p class="meta">这条评论已不适合新建选题，可检查或移除已保存的选题。</p>';
+  const edits=existing.map(t=>topicRevisionForm(t,leadId)+(canCreate?button('write-topic','用这条创作',t.id):'')).join('');
   return panel(`demand-topic-${kind}-${evidenceId}`,'提炼为内容选题',create+edits);
 }
 
@@ -442,7 +494,7 @@ function contentScope(){
   const c=ctx.getContentCustomer?.()||customer();if(!c)return '';
   const saved=businessId;businessId=c.id;
   const last=(c.drops||[]).find(p=>p.origin?.creationEntry)?.origin||{};
-  const html=`<div class="cm-panel cm-content-scope creation-brief">${c.painClusters?.staleReason?`<p class="cm-notice">${esc(c.painClusters.staleReason)} 旧归集已暂停进入选题池；请在创作方向中检查此前已采用的内容。</p>`:''}${(c.benchmarkTeardowns||[]).some(t=>t.staleReason)?'<p class="cm-notice">部分对标拆解依据已变化，旧拆解已暂停进入选题池；请在创作方向中检查此前已采用的内容。</p>':''}<div class="acts">${button('go-content-home','返回内容获客')}${c.keywordLibraries?.length?button('compare-from-keywords','用词库做选型对照'):''}</div><details data-cm-detail="${c.id}:create-content"><summary>${c.drops?.length?'创作新一批内容':'开始创作第一篇内容'}</summary><div class="creation-brief-grid"><header class="creation-brief-intro"><h2>${esc(c.name)}</h2></header>${form('generate',`${creationQuestion(c)}${select('goal','这篇内容希望带来什么？',Object.entries(SIMPLE_GOALS),growthGoal(c))}<details class="cm-optional" data-cm-detail="${c.id}:creation-settings"><summary>平台、形式与传播用途</summary>${select('creationEntry','创作入口',Object.entries(CREATION_ENTRIES),last.creationEntry||'platform')}${select('distributionIntent','传播用途',Object.entries(DISTRIBUTION_INTENTS),last.distributionIntent||'natural')}${select('creationPlatform','发布平台',[['','自动选择'],['小红书','小红书'],['抖音','抖音'],['视频号','视频号'],['朋友圈','朋友圈']],last.requestedPlatform||'')}${select('creationFormat','内容形式',[['','自动选择'],['image','图文'],['video','短视频']],last.requestedFormat||'')}</details><details class="cm-optional" data-cm-detail="${c.id}:content-method"><summary>查看 Harta 内容方法</summary><p class="meta">处境 → 切口 → 兑现 → 承接 → 验证：先弄清读者的问题，用可信依据提供具体价值，再按传播、获客或成交目标设计合适的下一步。发布后用同口径数据检验假设，不保证流量或转化。</p></details><details class="cm-optional" data-cm-detail="${c.id}:content-products"><summary>选择具体产品（选填，默认使用业务介绍）</summary>${scopeFields()}</details>${referenceFields()}<button class="btn" type="submit" ${c.job?'disabled':''}>${c.job?'正在生成，请稍候…':'生成获客内容'}</button>`,c.id)}</div></details>${referenceHistory(c)}${[...(c.drops||[]),...(c.packs||[])].filter(p=>p.productReview?.required).map(p=>`<div class="cm-notice"><strong>${esc(p.title||'历史内容')}：资料已更新</strong><p>核对价格、参数和承诺后确认。</p>${p.productReview.currentHash?form('content-review',`${area('note','已核对的修改与依据','',true)}<label class="cm-check"><input type="checkbox" name="confirmed" required>已核对当前文案与最新产品资料</label>${submit('保存核对记录')}`,p.id,`data-business="${c.id}"`):'<p>原产品已停止推广，请使用有效产品重新创作。</p>'}</div>`).join('')}</div>`;if(!c.drops?.length)openDetails.add(`${c.id}:create-content`);businessId=saved;return html;
+  const html=`<div class="cm-panel cm-content-scope creation-brief">${c.painClusters?.staleReason?`<p class="cm-notice">${esc(c.painClusters.staleReason)} 旧归集已暂停进入选题池；请在创作方向中检查此前已采用的内容。</p>`:''}${(c.benchmarkTeardowns||[]).some(t=>t.staleReason)?'<p class="cm-notice">部分对标拆解依据已变化，旧拆解已暂停进入选题池；请在创作方向中检查此前已采用的内容。</p>':''}<div class="acts">${button('go-content-home','返回内容创作')}${c.keywordLibraries?.length?button('compare-from-keywords','用词库做选型对照'):''}</div><details data-cm-detail="${c.id}:create-content"><summary>${c.drops?.length?'创作新一批内容':'开始创作第一篇内容'}</summary><div class="creation-brief-grid"><header class="creation-brief-intro"><h2>${esc(c.name)}</h2></header>${form('generate',`${creationQuestion(c)}${select('goal','这篇内容希望带来什么？',Object.entries(SIMPLE_GOALS),growthGoal(c))}<details class="cm-optional" data-cm-detail="${c.id}:creation-settings"><summary>平台、形式与传播用途</summary>${select('creationEntry','创作入口',Object.entries(CREATION_ENTRIES),last.creationEntry||'platform')}${select('distributionIntent','传播用途',Object.entries(DISTRIBUTION_INTENTS),last.distributionIntent||'natural')}${select('creationPlatform','发布平台',[['','自动选择'],['小红书','小红书'],['抖音','抖音'],['视频号','视频号'],['朋友圈','朋友圈']],last.requestedPlatform||'')}${select('creationFormat','内容形式',[['','自动选择'],['image','图文'],['video','短视频']],last.requestedFormat||'')}</details><details class="cm-optional" data-cm-detail="${c.id}:content-method"><summary>查看 Harta 内容方法</summary><p class="meta">处境 → 切口 → 兑现 → 承接 → 验证：先弄清读者的问题，用可信依据提供具体价值，再按传播、获客或成交目标设计合适的下一步。发布后用同口径数据检验假设，不保证流量或转化。</p></details><details class="cm-optional" data-cm-detail="${c.id}:content-products"><summary>选择具体产品（选填，默认使用业务介绍）</summary>${scopeFields()}</details>${referenceFields()}<button class="btn" type="submit" ${c.job?'disabled':''}>${c.job?'正在生成，请稍候…':'生成获客内容'}</button>`,c.id)}</div></details>${referenceHistory(c)}${[...(c.drops||[]),...(c.packs||[])].filter(p=>p.productReview?.required).map(p=>`<div class="cm-notice"><strong>${esc(p.title||'历史内容')}：资料已更新</strong><p>核对价格、参数和承诺后确认。</p>${p.productReview.currentHash?form('content-review',`${area('note','已核对的修改与依据','',true)}<label class="cm-check"><input type="checkbox" name="confirmed" required>已核对当前文案与最新产品资料</label>${submit('保存核对记录')}`,p.id,`data-business="${c.id}"`):'<p>原产品已停止推广，请使用有效产品重新创作。</p>'}</div>`).join('')}</div>`;if(!c.drops?.length)openDetails.add(`${c.id}:create-content`);businessId=saved;return html;
 }
 export function renderCommerceUI(background=false){
   if(!ctx||busy)return;
@@ -584,7 +636,7 @@ export function installCommerceUI(context){
     if(value.baseRevision)value.baseRevision=Number(value.baseRevision);value.confirmed=fd.has('confirmed');
     const action=f.dataset.cmForm, cId=f.dataset.business||f.dataset.key.split(':')[0],payload={...value,customerId:cId,id:f.dataset.id||undefined};
     const l=rows('leads').find(l=>l.id===contactId),op=rows('opportunities').find(o=>o.id===opId);
-    const btn=e.submitter,label=btn?.textContent;let notification='';f.dataset.busy='true';busy++;if(btn){btn.disabled=true;btn.textContent='处理中…';}f.querySelector('.cm-error').textContent='';
+    const btn=e.submitter,label=btn?.textContent;let notification='',createNow=false;f.dataset.busy='true';busy++;if(btn){btn.disabled=true;btn.textContent='处理中…';}f.querySelector('.cm-error').textContent='';
     try{
       if(action==='discovery-filter'){discoveryPages.delete(cId);discoveryFilters.set(cId,{query:value.query,platform:value.platform,type:value.type,sort:value.sort});}
       else if(action==='openfind-import'){
@@ -617,8 +669,8 @@ export function installCommerceUI(context){
       else if(action==='publication-review'){await api('publication-review',{customerId:cId,publicationId:f.dataset.id,expectedUrl:value.expectedUrl,expectedPublishedAt:value.expectedPublishedAt,expectedAccountId:value.expectedAccountId,note:value.note,confirmed:value.confirmed});notification='已记录人工回看，不会自动创建线索';}
       else if(action==='live-source')await api('live-source',{leadId:value.leadId,messageId:f.dataset.id,liveSource:value.liveSource,expectedLiveSource:value.expectedLiveSource,note:value.note,confirmed:value.confirmed});
       else if(action==='publication-source')await api('publication-source',{leadId:value.leadId,messageId:f.dataset.id,publicationId:value.publicationId,expectedPublicationId:value.expectedPublicationId,note:value.note,confirmed:value.confirmed});
-      else if(action==='demand-topic'){await api('demand-topic',{customerId:cId,leadId:value.leadId,kind:value.kind,evidenceId:value.evidenceId,topic:value.topic,confirmed:value.confirmed});topicPools.delete(cId);notification='已保存匿名选题，可在内容获客中采用';}
-      else if(action==='demand-topic-revise'){await api('demand-topic-revise',{customerId:cId,leadId:value.leadId,topicId:f.dataset.id,expectedTitle:value.expectedTitle,action:e.submitter?.dataset.operation,topic:value.topic,removeDirection:fd.has('removeDirection'),confirmed:value.confirmed});topicPools.delete(cId);notification='选题已更新，请在内容获客中检查';}
+      else if(action==='demand-topic'){await api('demand-topic',{customerId:cId,leadId:value.leadId,kind:value.kind,evidenceId:value.evidenceId,topic:value.topic,confirmed:value.confirmed});topicPools.delete(cId);notification='已保存匿名选题，可在内容创作中使用';createNow=btn?.value==='create' && f.getClientRects().length>0;}
+      else if(action==='demand-topic-revise'){await api('demand-topic-revise',{customerId:cId,leadId:value.leadId,topicId:f.dataset.id,expectedTitle:value.expectedTitle,action:e.submitter?.dataset.operation,topic:value.topic,removeDirection:fd.has('removeDirection'),confirmed:value.confirmed});topicPools.delete(cId);notification='选题已更新，请在「选题与雷达」中检查';}
       else if(action==='account-audience'){
         if(!/^\d+$/.test(value.followers||''))throw new Error('粉丝数须为非负整数');
         const response=await fetch('/api/account-audience',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...payload,followers:Number(value.followers)})}),result=await response.json();if(!response.ok)throw new Error(result.error||'保存粉丝快照失败');ctx.setWorkspace(result.workspace);
@@ -712,9 +764,11 @@ export function installCommerceUI(context){
     }catch(error){f.querySelector('.cm-error').textContent=error instanceof SyntaxError?'JSON 格式不正确，请核对后重试':error.message;}
     finally{busy--;delete f.dataset.busy;if(btn){btn.disabled=false;btn.textContent=label;}}
     if(!f.isConnected){renderCommerceUI();ctx.render();if(action==='outreach')refresh();}
+    if(createNow)await writeSavedTopic(cId,value);
   });
   document.body.addEventListener('click',async e=>{
     const b=e.target.closest('[data-cm]');if(!b||b.disabled)return;stash();const act=b.dataset.cm,id=b.dataset.id;
+    if(act==='write-topic'){await writeSavedTopic(businessId,{id});return;}
     if(act==='observe-problems'){
       const customerId=businessId;b.disabled=true;b.textContent='正在整理已有材料…';
       try{const response=await fetch('/api/problem-observation/discover',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({customerId,action:'discover'})}),result=await response.json();if(!response.ok)throw new Error(result.error||'问题整理未完成');ctx.setWorkspace(result.workspace);ctx.toast(result.observation.runs[0]?.result||'已整理');renderCommerceUI();}
@@ -805,14 +859,16 @@ export function installCommerceUI(context){
       const cId=businessId,current=topicPools.get(cId),decision={'use-topic':'use','skip-topic':'skip','reset-topic':'reset'}[act],status=act==='topic-status'?id:(current?.status||'候选'),page=act==='topic-page'?Number(id):decision?(current?.page||0):0;b.disabled=true;
       try{const r=await fetch(decision?'/api/topic-decide':'/api/topic-pool',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({customerId:cId,page,status,...(decision?{key:id,action:decision,expectedStatus:current?.status||'候选'}:{})})});const value=await r.json();if(!r.ok)throw new Error(value.error||'选题读取失败');topicPools.set(cId,value.pool);ctx.setWorkspace(value.workspace);if(businessId===cId&&act==='use-topic')await ctx.openContent(cId);renderCommerceUI();}catch(e){ctx.toast(e.message);}finally{b.disabled=false;}return;
     }
-    if(act==='use-account-suggestion' || act==='refresh-account-evidence'){
-      const f=b.closest('[data-cm-form=account-review-memory]');if(!f)return;
+    if(['plan-experiment','use-account-suggestion','refresh-account-evidence'].includes(act)){
+      const f=b.closest('.review-period')?.querySelector('[data-cm-form=account-review-memory]');if(!f)return;
+      if(act==='plan-experiment')f.closest('details').open=true;
       const selection=JSON.parse(f.elements.selection.value),group=comparableOutcomes(customer(),selection.filterGoal).find(g=>sameReviewGroup(g,selection));
       const error=f.querySelector('.cm-error');
       if(!group){error.textContent='当前对照已不可用，请补充数据后重新查看';return;}
       if(act==='refresh-account-evidence'){f.elements.basis.value=comparisonEvidence(group);error.textContent='';ctx.toast('已按当前对照更新依据，请核对假设后保存');return;}
       if(f.elements.basis.value!==comparisonEvidence(group)){error.textContent='对照数据已变化，请核对新数据，再点击「我已重新核对当前对照」';return;}
       const suggestion=accountReviewSuggestions(group).find(s=>s.id===id);if(!suggestion)return;
+      if(f.elements.text.value.trim() && f.elements.text.value!==suggestion.hypothesis && !window.confirm('替换还没保存的复盘假设？'))return;
       f.elements.text.value=suggestion.hypothesis;error.textContent='';f.elements.text.focus();ctx.toast('已填入待验证建议，修改并保存后才会用于创作');return;
     }
     if(act==='calendar-topics'){document.getElementById('content-tab-ideas')?.click();document.getElementById('topic-board')?.scrollIntoView({block:'start'});return;}
@@ -820,6 +876,9 @@ export function installCommerceUI(context){
       if(!['library','schedule','review','ideas'].includes(id))return;
       const previous=document.querySelector('.cm-content-tab-panel:not([hidden])'),bar=document.querySelector('.cm-content-tabs'),scrolled=previous && bar && previous.getBoundingClientRect().top<bar.getBoundingClientRect().bottom-4;
       contentTabs.set(businessId,id);
+      const home=document.getElementById('cm-content-home');
+      home.querySelector('.creation-tools').hidden=id==='review';
+      home.querySelector('h1').textContent=id==='review'?'账号复盘':'内容创作';
       document.dispatchEvent(new CustomEvent('harta-content-tab',{detail:id}));
       document.querySelectorAll('[data-content-tab]').forEach(tab=>{const selected=tab.dataset.contentTab===id;tab.setAttribute('aria-selected',String(selected));tab.tabIndex=selected?0:-1;});
       document.querySelectorAll('.cm-content-tab-panel').forEach(panel=>panel.hidden=panel.id!==`content-panel-${id}`);
@@ -849,6 +908,7 @@ export function installCommerceUI(context){
     }
     if(act==='comment-insights'){if(canLeaveAcquisition())ctx.openLegacy(businessId,'insights');return;}
     if(act==='import-needs'){if(canLeaveAcquisition())ctx.openLegacy(businessId,'import');return;}
+    if(act==='pending-needs'){if(canLeaveAcquisition())ctx.openLegacy(businessId,'pending',id);return;}
     if(act==='public-search'){if(canLeaveAcquisition())ctx.openLegacy(businessId,'search');return;}
     if(act.startsWith('go-')){if(act==='go-content-home')setContentWorkspaceTab('library');ctx.nav(act.slice(3));}
     else if(act==='select-target'){targetId=id;workId='';}
