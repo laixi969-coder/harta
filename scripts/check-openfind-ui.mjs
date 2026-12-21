@@ -34,7 +34,7 @@ try {
   assert.equal(await page.locator('[data-view=workbench]').isVisible(),true);
   await page.screenshot({path:path.join(output,'workbench-desktop.png'),fullPage:true});
 
-  await page.locator('[data-nav=prospecting]').click();
+  await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();
   await page.getByText('导入作品与评论',{exact:true}).click();
   const intake=page.locator('[data-cm-form=openfind-import]');
   const fixture={notes:[{id:'dy:123',nativeId:'123',platform:'douyin',source:'live',url:'https://www.douyin.com/video/123',title:'厨房翻新需要先问什么',body:'先明确自己的需求与使用场景',author:'公开作者',authorId:'MS4author',type:'video',likes:100,comments:8,saves:20,publishedAt:new Date(Date.now()-86400000).toISOString()}],comments:[{id:'dy:c1',noteId:'dy:123',platform:'douyin',source:'live',author:'装修咨询者',authorId:'MS4buyer',body:'想找杭州厨房翻新，怎么收费？',createdAt:new Date(Date.now()-3600000).toISOString(),parentId:null,region:'浙江'},{id:'dy:c2',noteId:'dy:123',platform:'douyin',source:'live',author:'公开作者',authorId:'MS4author',body:'先确认你的需求',createdAt:new Date(Date.now()-1800000).toISOString(),parentId:'dy:c1'}]};
@@ -59,7 +59,7 @@ try {
   assert.equal(generationBody.referenceWorkIds.length,1);
   assert.equal(generationBody.customerId,'c1');
   await page.screenshot({path:path.join(output,'reference-content.png'),fullPage:true});
-  await page.locator('[data-nav=prospecting]').click();
+  await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();
   await page.locator('.cm-discovery-card [data-cm=open-source]').click();
   await page.locator('.cm-reply').waitFor();
   const buyer=page.locator('.cm-comment').filter({has:page.locator('[data-cm-form=review]')}).first();
@@ -69,7 +69,7 @@ try {
   await page.getByRole('button',{name:'查看跟进',exact:true}).click();
   await page.getByRole('heading',{name:'客户跟进',exact:true}).waitFor();
   assert.ok((await page.locator('#cm-conversations').textContent()).includes('装修咨询者'));
-  await page.locator('[data-nav=prospecting]').click();
+  await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();
   await page.getByRole('button',{name:'返回视频列表',exact:true}).click();
   // Same import is idempotent; a different business has no references or comments.
   const repeated=await context.request.post(`${origin}/api/acquisition/openfind-import`,{data:{customerId:'c1',source:'重复验收',kind:'snapshot',data:fixture}});

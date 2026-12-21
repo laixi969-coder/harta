@@ -5,8 +5,8 @@ export const journeySteps = {
   content: ['选择推广内容', '生成与修改', '复制到平台发布', '承接咨询'],
   active: ['发现需求', '核实原文', '联系客户', '持续跟进'],
 };
-export function nextAction(customer, acquisition = {}, states = {}, now = new Date()) {
-  const actions=businessActions(acquisition,customer?.id,now.getTime()),urgent=actions.find(a=>a.rank<=1);
+export function nextAction(customer, acquisition = {}, states = {}, now = new Date(), actions=businessActions(acquisition,customer?.id,now.getTime())) {
+  const urgent=actions.find(a=>a.rank<=1);
   if(urgent)return {...urgent,title:urgent.label+'：'+urgent.title,label:'继续处理'};
   const changed = [...(customer?.drops || []), ...(customer?.packs || [])].find(p => p.productReview?.required);
   if (changed) return {title:'先核对资料已更新的内容',note:'产品资料发生变化，发布前核对价格、参数和承诺。',action:'open-pack',id:changed.id,label:'核对内容'};

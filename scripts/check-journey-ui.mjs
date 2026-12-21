@@ -53,9 +53,9 @@ try {
   assert.equal(await page.locator('#cm-content-scope [name=goal]').inputValue(),'sales');
   assert.equal(await page.locator('#cm-content-scope [type=submit]').isEnabled(),true);
   await page.screenshot({path:path.join(output,'first-content-desktop.png'),fullPage:true});
-  await page.locator('[data-nav=prospecting]').click();
+  await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();
   await page.locator('.cm-acquisition-more summary').click();
-  await page.locator('[data-cm=go-prospecting-archive]').click();
+  await page.locator('#cm-openfind [data-cm=go-prospecting-archive]').click();
   await page.locator('#cm-prospecting [data-cm=import-needs]').click();
   assert.equal(await page.locator('[data-persist=import-signals]').evaluate(el=>el.open),true);
   assert.equal(await page.locator('#acq-today').isVisible(),false);

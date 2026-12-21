@@ -1,4 +1,23 @@
 import { isRealEvidence } from './evidence-kind.js';
+import { messageTime } from './conversation-state.js';
+
+export const verifiedRoutes=['私信可用','可公开回复','客户已授权联系'];
+export const routes=[...verifiedRoutes,'无法联系','待核实'];
+
+// Consent to a reply does not prove the address works. A real conversation
+// or a manual channel check supplies that separate piece of evidence.
+export function reachableAt(lead,now=Date.now()){
+  if(lead.route==='无法联系')return 0;
+  let first=Infinity;
+  const record=t=>{if(t>0&&t<=now)first=Math.min(first,t);};
+  if(verifiedRoutes.includes(lead.route))record(Date.parse(lead.routeConfirmedAt||lead.createdAt));
+  for(const m of lead.messages||[]){
+    if(!isRealEvidence(m))continue;
+    if(['sent_manual','sent_platform'].includes(m.status))record(messageTime(m)||Date.parse(lead.createdAt));
+    else if(m.direction==='inbound'&&!m.intake&&m.channel!=='表单')record(messageTime(m));
+  }
+  return Number.isFinite(first)?first:0;
+}
 
 const refusal = value => /(?:别|不要|不再|停止|禁止|不用).{0,5}(?:联系|打扰|推销|发消息|私信)|(?:不要|别)再发|退订|拉黑/.test(value);
 
@@ -21,7 +40,7 @@ export function verifiedLeadSignal(signal, workIds) {
     (!signal.workId || workIds.has(signal.workId)) && (signal.sourceType !== 'search_summary' || Boolean(signal.searchVerification));
 }
 
-export const contactIdentity = lead => JSON.stringify(lead.authorId && lead.platform
+export const contactIdentity = lead => JSON.stringify(lead.personId ? ['person',lead.personId] : lead.authorId && lead.platform
   ? ['platform',lead.platform,lead.authorId] : ['record',lead.id]);
 
 export function blockedContactIdentities(acquisition,customerId,leads,signals) {

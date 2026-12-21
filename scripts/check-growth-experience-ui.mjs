@@ -119,6 +119,7 @@ async function journey([name,engine,device],origin) {
     await shot('start');
     assert.ok((await el('.first-tasks [data-cm=content]').boundingBox()).y<height);
     await click('.first-tasks [data-cm=go-prospecting]');
+    await click('#cm-opportunities [data-acq-page=discover]');
     const search=page.frameLocator('#cm-openfind iframe');
     await search.getByPlaceholder('输入行业、产品或话题').waitFor();
     assert.equal(await el('.cm-acquisition-flow button:visible').count(),3);
@@ -146,13 +147,14 @@ async function journey([name,engine,device],origin) {
     customer.growthDirection='厨房收纳长期方向';
     writeWorkspace(email,workspace);
     const response=await context.request.post(origin+'/api/acquisition/import',{headers:{origin},data:{customerId,source:'手工导出评论',rows:[
-      {platform:'小红书',text:'杭州旧柜能不能只换拉篮，怎么收费？',url:'https://www.xiaohongshu.com/explore/abc123',recordId:'r1',authorId:'12345',authorName:'访客甲'}
+      {platform:'小红书',text:'杭州旧柜能不能只换拉篮，怎么收费？',url:'https://www.xiaohongshu.com/explore/abc123',recordId:'r1',publishedAt:new Date().toISOString(),authorId:'12345',authorName:'访客甲'}
     ]}});
     assert.equal(response.status(),200);
     await page.goto(origin);
     await el('.studio-demand').waitFor();
     await shot('overview');
     await click('.studio-demand [data-cm=pending-needs]');
+    await click('#cm-opportunities [data-candidate] [data-cm=raw-signal]');
     const signal=el('article[data-demand-id]');
     const topic=signal.locator('[data-acq-form=signal-topic]');
     const title='旧橱柜能单换拉篮吗？';
@@ -193,6 +195,7 @@ async function journey([name,engine,device],origin) {
     assert.equal(final.customers[0].firstResults.reviewedAt,undefined);
     assert.equal(final.customers[0].firstResults.draftAt,undefined);
     await click('.studio-action-strip [data-cm=pending-needs]');
+    await click('#cm-opportunities [data-candidate] [data-cm=raw-signal]');
     const verify=signal.locator('[data-review-demand]');
     if(!await verify.evaluate(d=>d.open))await click(verify.locator(':scope > summary'));
     await verify.locator('[name=note]').fill('仅做内容研究，暂不跟进此人');

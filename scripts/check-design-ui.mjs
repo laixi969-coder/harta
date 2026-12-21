@@ -69,7 +69,7 @@ try{
   await tabs.getByRole('tab',{name:'内容库',exact:true}).press('ArrowRight');assert.equal(await page.locator('#content-tab-schedule').getAttribute('aria-selected'),'true');
   await page.locator('#content-tab-schedule').press('Home');assert.equal(await page.locator('#content-tab-library').getAttribute('aria-selected'),'true');
   await page.locator('#content-production > summary').click();await page.locator('[data-cm-form=production-create] [name=title]').fill('未保存的脚本主题');
-  await tabs.getByRole('tab',{name:'账号复盘',exact:true}).click();await tabs.getByRole('tab',{name:'内容库',exact:true}).click();
+  await tabs.getByRole('tab',{name:'获客分析',exact:true}).click();await tabs.getByRole('tab',{name:'内容库',exact:true}).click();
   assert.equal(await page.locator('[data-cm-form=production-create] [name=title]').inputValue(),'未保存的脚本主题','Switching tasks must preserve unsaved inputs');
   await library.getByRole('button',{name:'查看与制作'}).click();await page.getByText('脚本、直播与封面制作',{exact:true}).first().waitFor();
   await page.locator('[data-nav=content-home]').click();

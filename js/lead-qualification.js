@@ -1,5 +1,5 @@
 import { isRealEvidence } from './evidence-kind.js';
-import { blockedContactIdentities, contactIdentity, conversationHold, verifiedLeadSignal } from './contact-boundaries.js';
+import { reachableAt, blockedContactIdentities, contactIdentity, conversationHold, verifiedLeadSignal } from './contact-boundaries.js';
 export {contactIdentity} from './contact-boundaries.js';
 
 export const FIT = {unknown:'尚未核实', yes:'符合本业务条件', no:'已确认不适配'};
@@ -74,10 +74,10 @@ export function qualificationDirectory(acquisition = {}, customerId, now = Date.
     const ops = opportunities.get(lead.id) || [];
     const scopes = (ops.length ? ops : [null]).map(op => {
       const refs = linkedSignals.filter(s => s.id && typeof s.text === 'string' && s.text.trim() && (!op || (op.signalIds || []).includes(s.id))).map(s => ({
-        key:'signal:' + s.id, label:'已核实评论', text:s.text, url:s.url || '', at:observed(s.publishedAt), recordedAt:s.review?.at || s.collectedAt
+        key:'signal:' + s.id, label:s.sourceType==='request_post'?'已核实求助原帖':'已核实评论', text:s.text, url:s.url || '', at:observed(s.publishedAt), recordedAt:s.review?.at || s.collectedAt
       }));
       for (const m of incoming.filter(m => m.id && typeof m.text === 'string' && m.text.trim() && (m.opportunityId || '') === (op?.id || ''))) {
-        refs.push({key:'message:' + m.id,label:'客户来信',text:m.text,url:'',at:observed(m.receivedAt || m.createdAt),recordedAt:m.createdAt || m.receivedAt});
+        refs.push({key:'message:' + m.id,label:'客户来信',text:m.text,url:'',at:observed(m.receivedAt || (m.source==='openfind_inbox'?'':m.createdAt)),recordedAt:m.createdAt || m.receivedAt});
       }
       const sales = !op && lead.openfindSales;
       let salesSource;
@@ -136,6 +136,7 @@ export function effectiveContactDirectory(acquisition, customerId, now = Date.no
   const {policy, contacts} = qualificationDirectory(acquisition, customerId, now);
   const effective = new Map();
   for (const {lead,scopes} of contacts.values()) {
+    if (!reachableAt(lead,now)) continue;
     const key = contactIdentity(lead);
     for (const scope of scopes) {
       const facts = scope.assessment;
@@ -151,7 +152,7 @@ export function effectiveContactDirectory(acquisition, customerId, now = Date.no
 export function gradeDistribution(contacts) {
   const identities = new Map();
   for (const {lead,summary} of contacts.values()) {
-    const id = lead.platform && lead.authorId ? JSON.stringify([lead.platform,lead.authorId]) : lead.id;
+    const id = contactIdentity(lead);
     const old = identities.get(id);
     if (!old || summary.code === 'blocked' || (old.code !== 'blocked' && resultOrder(summary, old) < 0)) identities.set(id,summary);
   }

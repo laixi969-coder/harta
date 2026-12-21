@@ -31,6 +31,7 @@
   <link rel="stylesheet" href="/css/liquid-glass.css">
   <link rel="stylesheet" href="/css/creative-lab.css">
   <link rel="stylesheet" href="/css/task-focus.css">
+  <link rel="stylesheet" href="/css/customer-hub.css">
 </head>
 <body data-shell="future-studio">
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -71,26 +72,18 @@
       </div>
       <nav aria-label="工作台">
         <div class="studio-primary-nav">
-          <a href="#" data-nav="workbench">总览</a>
-          <a href="#" data-nav="prospecting">主动获客</a>
-          <a href="#" data-nav="content-home">内容创作</a>
-          <a href="#" data-nav="conversations">客户跟进</a>
-          <a href="#" data-nav="account-review">复盘</a>
+          <a href="#" data-nav="workbench">今日</a>
+          <a href="#" data-nav="prospecting">主动找客</a>
+          <a href="#" data-nav="content-home">内容获客</a>
+          <a href="#" data-nav="conversations">客户</a>
+          <a href="#" data-nav="account-review">获客分析</a>
         </div>
         <div class="studio-aux-nav">
           <details class="rail-more"><summary>工作空间 <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg></summary>
             <div class="studio-menu-content">
               <p class="rail-group-label">资料与连接</p>
-              <a href="#" data-nav="customers">业务资料</a>
-              <a href="#" data-nav="products">产品与服务</a>
-              <a href="#" data-nav="connections">平台账号</a>
-              <a href="#" data-nav="delivery">平台执行</a>
-              <a href="#" data-nav="agents">智能体</a>
-              <p class="rail-group-label">报告与记录</p>
-              <a href="#" data-nav="pack">诊断报告</a>
-              <a href="#" data-nav="ledger">跟进与复盘</a>
-              <a href="#" data-nav="acquisition">发布与来源</a>
-              <a href="#" data-nav="leads">历史会话</a>
+              <a href="#" data-nav="customers">业务档案</a>
+              <a href="#" data-nav="connections">渠道管理</a>
               <a href="#" id="nav-logout">退出登录</a>
             </div>
           </details>
@@ -112,6 +105,7 @@
       </div>
       <div class="job-center hidden" id="job-center" aria-label="生成任务"></div>
 
+<section class="hidden cm-root" data-view="opportunities"><div id="cm-opportunities"></div></section>
 <section class="hidden cm-root" data-view="workbench"><div id="cm-workbench"></div></section>
 <section class="hidden cm-root" data-view="content-home"><div id="cm-content-home"></div></section>
 <section class="hidden cm-root" data-view="delivery"><div id="cm-delivery"></div></section>
@@ -382,6 +376,7 @@
         <details class="acq-root acq-panel"><summary>双路径实际结果与复盘</summary><section id="acq-results" aria-label="双路径实际结果"></section></details>
       </section>
       <section class="hidden" data-view="customers">
+        <div class="acts"><button type="button" class="btn" data-cm="go-products">产品与服务</button><button type="button" class="btn ghost" data-cm="creator-profile">创作者资料</button><button type="button" class="btn ghost" data-cm="go-pack">诊断报告</button></div>
         <div class="hook">
 
           <h1>业务资料</h1>
@@ -512,6 +507,7 @@
       </section>
 
       <section class="hidden" data-view="settings">
+        <details><summary>高级配置</summary><div class="acts"><button class="btn ghost" data-cm="go-agents">智能体</button><button class="btn ghost" data-cm="go-delivery">人工发布与历史执行记录</button></div></details>
         <div class="hook">
 
           <h1>账号设置</h1>

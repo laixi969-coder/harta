@@ -30,7 +30,7 @@ try {
   assert.equal((await other.request.get(origin+'/api/reports/p1/preview')).status(),404);
   assert.equal((await other.request.post(origin+'/api/reports/p1/share',{data:{enabled:true}})).status(),404);
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(origin);await page.locator('.rail-more > summary').click();await page.locator('[data-nav=pack]').click();
+  await page.goto(origin);await page.locator('.rail-more > summary').click();await page.locator('[data-nav=customers]').click();await page.locator('[data-view=customers] [data-cm=go-pack]').click();
   await page.locator('#pack-list [data-using=c1]').click();
   await page.locator('#pack-share-create').waitFor({state:'visible'});
   await page.evaluate(()=>{window.showSaveFilePicker=undefined;});

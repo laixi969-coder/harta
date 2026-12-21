@@ -38,7 +38,7 @@ try {
   });
   await page.goto(origin);await page.locator('#cm-workbench h1').waitFor();
   const limited=page.waitForResponse(r=>r.url().endsWith('/workbench/c1/state')&&r.status()===429);
-  await page.locator('[data-nav=prospecting]').click();
+  await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();
   await limited;
   assert.equal(reads,2);
   await page.waitForTimeout(6500);assert.equal(reads,2,'State refresh must respect Retry-After');
@@ -48,11 +48,11 @@ try {
   await page.waitForTimeout(3500);const hiddenReads=reads;
   await page.waitForTimeout(6500);assert.equal(reads,hiddenReads,'Hidden workbench must not poll');
   const resumed=page.waitForResponse(r=>r.url().endsWith('/workbench/c1/state')&&r.ok());
-  await page.locator('[data-nav=prospecting]').click();await resumed;
+  await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();await resumed;
   assert.ok(reads>hiddenReads);assert.deepEqual(errors,[]);
   console.log('PASS: state refresh respects server backoff, pauses while hidden, and resumes when reopened');
 } finally {
   await browser?.close();
-  if(server && server.exitCode===null){server.kill();await once(server,'exit');}
+  if(server && server.exitCode===null){const exit=once(server,'exit');server.kill();const timer=setTimeout(()=>server.kill('SIGKILL'),5000);try{await exit;}finally{clearTimeout(timer);}}
   fs.rmSync(dir,{recursive:true,force:true});
 }

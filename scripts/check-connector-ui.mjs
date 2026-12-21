@@ -46,7 +46,7 @@ try {
   const cId=paired.connection.customerId;
   let result=await post('/api/acquisition/commerce',{action:'target',customerId:cId,name:'目标账号',platform:'抖音',url:'https://www.douyin.com/user/author1',recordId:'author1'});
   const target=result.workspace.acquisition.targets[0];
-  await page.locator('#cm-connections [data-cm=browser-refresh]').click();await page.locator('[data-nav=prospecting]').click();
+  await page.locator('#cm-connections [data-cm=browser-refresh]').click();await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();
   await page.locator('#cm-prospecting summary').filter({hasText:'从浏览器读取作品'}).click();
   await page.locator('#cm-prospecting [data-cm-form=browser-collect] button[type=submit]').click();
   await page.locator('#cm-prospecting').getByText('等待浏览器读取',{exact:false}).first().waitFor();

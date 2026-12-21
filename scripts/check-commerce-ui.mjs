@@ -33,12 +33,12 @@ try {
   await page.goto(origin);await page.locator('#cm-workbench h1').waitFor();
   assert.equal(await page.locator('[data-view=workbench]').isVisible(),true);
   async function openProducts(){
-    const link=page.locator('[data-nav=products]');
+    const link=page.locator('[data-nav=customers]');
     if(!await link.isVisible())await page.locator('.rail-more > summary').click();
-    await link.click();
+    await link.click();await page.locator('[data-view=customers] [data-cm=go-products]').click();
   }
   await page.screenshot({path:path.join(output,'workbench-desktop.png'),fullPage:true});
-  await page.locator('[data-nav=content-home]').click();await page.locator('[data-content-tab=ideas]').click();await page.getByRole('heading',{name:'内容创作',exact:true}).waitFor();
+  await page.locator('[data-nav=content-home]').click();await page.locator('[data-content-tab=ideas]').click();await page.getByRole('heading',{name:'内容获客',exact:true}).waitFor();
   await page.getByRole('button',{name:'查看 / 更新需求选题',exact:true}).click();
   await page.getByRole('heading',{name:'从真实需求选题',exact:true}).waitFor();
   await page.screenshot({path:path.join(output,'content-home-desktop.png'),fullPage:true});
@@ -64,7 +64,7 @@ try {
   await page.locator('#cm-products [data-cm-business]').selectOption('c2');assert.equal(await product.locator('[name=name]').inputValue(),'');
   await page.locator('#cm-products [data-cm-business]').selectOption('c1');assert.equal(await product.locator('[name=name]').inputValue(),'仅业务一的未保存草稿');
   await page.screenshot({path:path.join(output,'products-desktop.png'),fullPage:true});
-  await page.locator('[data-nav=prospecting]').click();await page.locator('.cm-acquisition-more summary').click();await page.getByRole('button',{name:'历史资料与目标账号',exact:true}).click();await page.getByText('添加目标账号',{exact:true}).click();
+  await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();await page.locator('.cm-acquisition-more summary').click();await page.getByRole('button',{name:'历史资料与目标账号',exact:true}).click();await page.getByText('添加目标账号',{exact:true}).click();
   const target=page.locator('[data-cm-form=target]');await target.locator('[name=name]').fill('其他账号小林');await target.locator('[name=url]').fill('https://www.douyin.com/user/source1');await target.locator('[name=recordId]').fill('source1');await target.locator('[type=submit]').click();
   await page.getByText('添加这个账号的视频',{exact:true}).click();const work=page.locator('[data-cm-form=work]');await work.locator('[name=title]').fill('书桌照明怎么选');await work.locator('[name=url]').fill('https://www.douyin.com/video/123');await work.locator('[name=recordId]').fill('123');await work.locator('[type=submit]').click();
   await page.getByRole('button',{name:'查看评论',exact:true}).click();await page.getByText('导入真实评论',{exact:true}).click();
@@ -133,6 +133,8 @@ try {
   await api('inquiry',{customerId:'c1',leadId:lead.id,platform:'抖音',authorId:lead.authorId,authorName:lead.authorName,accountId:acc.id,channel:'私信',text:'这是没有购买需求关联的直接咨询',evidence:'隔离验收夹具',receivedAt:'2026-01-03T10:30:00Z'});
   await page.reload();await page.locator('#cm-workbench h1').waitFor();
   await page.locator(`#cm-workbench [data-cm=open-contact-history][data-id="${lead.id}"]`).first().click();
+  await page.locator('#cm-conversations .hub-contact').getByText('这是没有购买需求关联的直接咨询').waitFor();
+  await page.getByRole('button',{name:'起草咨询回复',exact:true}).click();
   const legacyDraft=page.locator(`[data-acq-form=draft][data-id="${lead.id}"]`);
   await legacyDraft.waitFor();
   for(const fieldName of ['accountId','channel','text']){
@@ -181,4 +183,4 @@ try {
     }
   }
   assert.deepEqual(errors,[]);console.log(JSON.stringify({result:'passed',flows:['sales knowledge approval and retrieval','strategy evidence','followup queue targets actual need','products and SKU','business draft isolation','other account videos','nested comments and XSS','independent purchasing needs','agent bound context','limited draft','manual suggestion without agent','discard suggestion after account/channel changes','direct inquiry draft account/channel scope and concurrent edits','manual send evidence','content scope','responsive light/dark'],previews:output},null,2));
-} catch(error) { console.error(error.message);if(currentPage){console.log('Visible errors',await currentPage.locator('.cm-error,.acq-error').allTextContents());await currentPage.screenshot({path:path.join(output,'failure.png'),fullPage:true});}throw error; } finally { if(browser)await browser.close();if(server&&server.exitCode===null){server.kill();await once(server,'exit');}fs.rmSync(dir,{recursive:true,force:true}); }
+} catch(error) { console.error(error.message);if(currentPage){console.log('Visible errors',await currentPage.locator('.cm-error,.acq-error').allTextContents());await currentPage.screenshot({path:path.join(output,'failure.png'),fullPage:true});}throw error; } finally { if(browser)await browser.close();if(server&&server.exitCode===null){const exit=once(server,'exit');server.kill();const timer=setTimeout(()=>server.kill('SIGKILL'),5000);try{await exit;}finally{clearTimeout(timer);}}fs.rmSync(dir,{recursive:true,force:true}); }

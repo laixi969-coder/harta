@@ -37,7 +37,7 @@ try {
   let result=await post('/api/acquisition/commerce',{action:'business',name:'抖音执行验收',pitch:'台灯销售'});const cId=result.workspace.usingId;
   result=await post('/api/acquisition/account',{customerId:cId,platform:'抖音',name:'测试发送账号'});const account=result.workspace.acquisition.accounts[0];
   const {code}=await post('/api/browser-connections/pair',{accountId:account.id});const headers={Origin:'chrome-extension://'+'a'.repeat(32)};const paired=await post('/api/connector/pair',{code,deviceName:'隔离验收'},headers);headers.Authorization='Bearer '+paired.token;
-  await page.reload();await page.locator('[data-nav=delivery]').click();await page.locator('#cm-delivery summary').first().click();
+  await page.reload();await page.locator('[data-nav=settings]').click();await page.getByText('高级配置',{exact:true}).click();await page.locator('[data-cm=go-delivery]').click();await page.locator('#cm-delivery summary').first().click();
   let form=page.locator('#cm-delivery [data-cm-form=delivery-identity]');await form.locator('[name=profileUrl]').fill('https://www.douyin.com/user/me123');await form.locator('[name=confirmed]').check();await form.locator('button[type=submit]').click();
   await page.waitForFunction(()=>!document.querySelector('#cm-delivery [data-cm-form=delivery-identity]')?.dataset.busy);
   result=await post('/api/acquisition/commerce',{action:'target',customerId:cId,platform:'抖音',name:'自己的作品来源',url:'https://www.douyin.com/user/me123'});const target=result.workspace.acquisition.targets[0];

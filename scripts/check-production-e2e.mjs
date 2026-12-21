@@ -252,8 +252,8 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-growth-action=production-save]')?.dataset.version === '1', { timeout: 12000 });
     await openProduction();
     const imageBytes = await require('sharp')({ create: { width: 30, height: 40, channels: 3, background: '#879090' } }).png().toBuffer();
-    let coverRequest;
-    await page.route('**/api/production-cover', async (route) => { coverRequest = route.request().postDataJSON(); await new Promise(resolve => setTimeout(resolve, 300)); await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ image: 'data:image/png;base64,' + imageBytes.toString('base64'), line: '真实封面文字' }) }); });
+    let coverRequest, coverDelay;
+    await page.route('**/api/production-cover', async (route) => { coverRequest = route.request().postDataJSON(); await (coverDelay || new Promise(resolve => setTimeout(resolve, 300))); await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ image: 'data:image/png;base64,' + imageBytes.toString('base64'), line: '真实封面文字' }) }); });
     await productionPanel('cover');
     await page.locator('[data-growth-action=cover-ai]').first().click();
     await page.evaluate(() => { const el = document.querySelector('[data-ai-cover-preview]').closest('[data-growth-pack]'); el.outerHTML = el.outerHTML; });
@@ -263,10 +263,13 @@ try {
     const [aiDownload] = await Promise.all([page.waitForEvent('download'), page.locator('[data-ai-cover-download]:visible').first().click()]);
     if (fs.readFileSync(await aiDownload.path()).subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')
         throw Error('invalid AI cover');
+    let releaseCover;
+    coverDelay = new Promise(resolve => {releaseCover=resolve;});
     await productionPanel('cover');
     await page.locator('[data-growth-action=cover-ai]').first().click();
     await productionPanel('cover');
     await page.locator('[name=production-coverLayout]').first().fill('改为冷色');
+    releaseCover(); coverDelay = null;
     await page.getByText('生成期间封面文字或排版说明已变更，请重新生成').first().waitFor();
     if (await page.locator('[data-ai-cover-preview]:visible').count())
         throw Error('stale cover shown');
@@ -470,7 +473,7 @@ try {
     const checkedReview = page.locator('#cm-content-home section').filter({ has: page.getByRole('heading', { name: '直播排期与复盘' }) });
     await checkedReview.getByText('已人工关联咨询 1 条 / 1 个联系人记录，与手工汇总可能重叠。').waitFor();
     await page.locator('[data-nav=conversations]').click();
-    await page.locator('#cm-conversations').getByRole('button', { name: /直播访客/ }).click();
+    await page.locator('#cm-conversations aside').getByRole('button', { name: /直播访客/ }).click();
     await page.locator('#cm-conversations summary').filter({ hasText: '提炼为内容选题' }).first().click();
     const demand = page.locator('[data-cm-form=demand-topic]');
     await demand.locator('[name=topic]').fill('厨房预约前要准备哪些信息');
@@ -523,7 +526,7 @@ try {
     await page.locator('[data-content-tab=schedule]').click();
     const originalLiveCard = checkedReview.locator('article').filter({ hasText: '已人工关联咨询 1 条 / 1 个联系人记录' }).first();
     await originalLiveCard.getByRole('button', { name: '查看 直播访客' }).click();
-    await page.locator('#acq-lead-detail').getByText('请问厨房翻新怎样预约').waitFor();
+    await page.locator('#cm-conversations .hub-contact').getByText('请问厨房翻新怎样预约').waitFor();
     await page.locator('[data-nav=content-home]').click();
     await page.locator('[data-content-tab=schedule]').click();
     const copiedLiveCard = checkedReview.locator('article').filter({ hasText: '已人工关联咨询 0 条 / 0 个联系人记录' }).first();
@@ -554,11 +557,12 @@ try {
     await demandTopic.getByRole('button', { name: '采用并创作' }).click();
     if (!(await topicDecision).ok())
         throw Error('topic adoption failed');
+    await page.locator('[data-view=today]').waitFor({state:'visible'});
     const topicDirection = readWorkspace('66445039@qq.com').customers[0].growthDirection;
     if (!topicDirection.includes('厨房预约前要准备哪些信息') || topicDirection.includes('直播访客') || topicDirection.includes('请问厨房翻新怎样预约'))
         throw Error('anonymous demand topic leaked source or was not applied');
     await page.locator('[data-nav=conversations]').click();
-    await page.locator('#cm-conversations').getByRole('button', { name: /直播访客/ }).click();
+    await page.locator('#cm-conversations aside').getByRole('button', { name: /直播访客/ }).click();
     await page.locator('#cm-conversations summary').filter({ hasText: '提炼为内容选题' }).first().click();
     const revision = page.locator('[data-cm-form=demand-topic-revise]').first();
     await revision.locator('[name=topic]').fill('厨房规划需要先核对什么');
@@ -579,8 +583,9 @@ try {
     await correctedTopic.getByRole('button', { name: '采用并创作' }).click();
     if (!(await newDecision).ok())
         throw Error('corrected topic adoption failed');
+    await page.locator('[data-view=today]').waitFor({state:'visible'});
     await page.locator('[data-nav=conversations]').click();
-    await page.locator('#cm-conversations').getByRole('button', { name: /直播访客/ }).click();
+    await page.locator('#cm-conversations aside').getByRole('button', { name: /直播访客/ }).click();
     await page.locator('#cm-conversations summary').filter({ hasText: '提炼为内容选题' }).first().click();
     const removeTopic = page.locator('[data-cm-form=demand-topic-revise]').first();
     await removeTopic.locator('[name=confirmed]').check();
@@ -1151,7 +1156,7 @@ try {
     await page.reload();
     await page.locator('#cm-workbench h1').waitFor();
     await page.waitForFunction(() => document.querySelector('#cm-content-home')?.textContent.includes('内容与直播排期'));
-    await page.locator('[data-nav="prospecting"]').click();
+    await page.locator('[data-nav="prospecting"]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();
     await page.locator('#cm-openfind summary').filter({ hasText: '更多操作' }).click();
     await page.getByRole('button', { name: '历史资料与目标账号' }).click();
     await page.locator('[data-cm=discovery-tab][data-id=needs]').click();
@@ -1203,7 +1208,7 @@ try {
     await page.getByText(/已人工关联作品：自有作品来源/).first().waitFor();
     await page.locator('[data-nav="content-home"]').click();
     await page.locator('[data-content-tab=review]').click();
-    const ownSource = page.locator('#cm-content-home [aria-label="账号复盘"] details[data-cm-detail]').filter({ hasText: '自有作品来源' }).first();
+    const ownSource = page.locator('#cm-content-home [aria-label="账号复盘"] details[data-cm-detail]').filter({has:page.locator('[data-cm-form=owned-outcome]')}).filter({ hasText: '自有作品来源' }).first();
     await ownSource.locator('summary').first().click();
     await ownSource.getByText(/已人工关联评论 1 条 \/ 1 个联系人记录/).waitFor();
     const seeded = readWorkspace('66445039@qq.com'), searchTime = new Date().toISOString();
@@ -1214,11 +1219,15 @@ try {
     await page.locator('#cm-workbench h1').waitFor();
     await page.waitForFunction(() => document.querySelector('#cm-content-home')?.textContent.includes('内容与直播排期'));
     await page.locator('[data-nav=prospecting]').click();
+    const coverage=page.locator('#cm-opportunities details').filter({hasText:'上次公开搜索结果不完整'});
+    await coverage.locator('summary').click();
+    await coverage.getByText(/4 个搜索引擎无响应，覆盖不完整/).waitFor();
+    await page.locator('#cm-opportunities [data-acq-page=discover]').click();
     await page.locator('#cm-openfind summary').filter({ hasText: '更多操作' }).click();
     await page.getByRole('button', { name: '历史资料与目标账号' }).click();
     await page.locator('[data-cm=search]:visible').first().click();
     await page.locator('[data-persist=tasks] > summary').click();
-    await page.getByText(/4 个搜索引擎无响应，覆盖不完整/).first().waitFor();
+    await page.locator('[data-persist=tasks]').getByText(/4 个搜索引擎无响应，覆盖不完整/).first().waitFor();
     await page.getByText(/小红书 · Brave/).first().waitFor();
     const searchSignal = page.locator('.acq-signal').filter({ hasText: '商家提供厨房翻新服务' });
     await searchSignal.waitFor();

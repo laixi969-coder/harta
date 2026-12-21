@@ -3,6 +3,8 @@ import {observationAction} from './lib/problem-observation.mjs';
 import {topicBoardAction} from './lib/topic-board.mjs';
 import {benchmarkGroupAction} from './lib/benchmark-groups.mjs';
 import {recordAccountAudience} from './lib/account-audience.mjs';
+import { customerOperations } from './lib/customer-operations.mjs';
+import { manageIntake, resolveIntake, ingest, intakePage, invalidContact, importChannel } from './lib/customer-intake.mjs';
 import {wechatWorkspace} from './lib/wechat-workspace.mjs';
 import { reviewStudioText } from './lib/studio-standard-review.mjs';
 import { hasContentJobs } from './lib/workspace.mjs';
@@ -243,6 +245,15 @@ const TYPES = {
 };
 
 async function handleApi(req, res, url, origin) {
+  const intake=url.pathname.match(/^\/api\/(consult|channel)\/([a-f0-9]{16}-[a-f0-9]{48})$/);
+  if(intake && req.method==='POST'){
+    if(!rateLimit(req,'consult',15,60000)||!rateLimit(req,'intake',180,60000,intake[2]))return json(res,429,{error:'提交过于频繁，请稍后重试'});
+    const body=await readBody(req,12288);
+    try{
+      ingest(resolveIntake(intake[2]),body,intake[1]==='channel'?req.headers.authorization||'':null);
+      return json(res,200,{ok:true});
+    }catch(e){return json(res,400,{error:[invalidContact,'渠道密钥无效','请选择将来的预约时间'].includes(e.message)?e.message:'请检查咨询信息、入口是否有效或稍后重试'});}
+  }
   const reportAccess = url.pathname.match(/^\/api\/reports\/([^/]+)\/(share|preview)$/);
   if (reportAccess) {
     const user = requireUser(req, res); if (!user) return;
@@ -402,7 +413,7 @@ async function handleApi(req, res, url, origin) {
     try {
       const input = req.method === 'POST' ? await readBody(req) : {customerId:url.searchParams.get('customerId')};
       const state = req.method === 'POST' ? await openFind.action(user.email,input) : await openFind.state(user.email,input.customerId);
-      return json(res,200,{state,...(['frame','pointer'].includes(input.action)?{}:{workspace:publicWorkspace(readWorkspace(user.email))})});
+      return json(res,200,{state,...(['frame','pointer','sources'].includes(input.action)?{}:{workspace:publicWorkspace(readWorkspace(user.email))})});
     } catch(error) { return json(res,400,{error:error.message||'获客引擎未完成操作'}); }
   }
   if (['/api/problem-observation','/api/problem-observation/discover'].includes(url.pathname) && req.method === 'POST') {
@@ -431,9 +442,17 @@ async function handleApi(req, res, url, origin) {
     const user = requireUser(req, res);
     if (!user) return;
     const action = url.pathname.slice('/api/acquisition/'.length);
-    const handlers = { commerce: commerceAction, import: importSignals, stop: stopSearch, review: reviewSignal, 'signal-publication':attributeSignalPublication, account: saveAccount, 'prepare-publication': preparePublication, publication: confirmPublication, 'publication-review':recordPublicationReview, inquiry: recordInquiry, 'manual-contact':createManualContact, 'publication-source':correctInquiryPublicationSource, 'live-source':correctInquiryLiveSource, 'demand-topic':saveDemandTopic, 'demand-topic-revise':reviseDemandTopic, lead: leadAction, 'agent-create': createAgent, 'agent-save': saveAgent, 'agent-action': agentAction };
-    const body = await readBody(req, action === 'openfind-import' ? 2 * 1024 * 1024 : MAX_BODY);
+    const handlers = { operations:customerOperations, commerce: commerceAction, import: importSignals, stop: stopSearch, review: reviewSignal, 'signal-publication':attributeSignalPublication, account: saveAccount, 'prepare-publication': preparePublication, publication: confirmPublication, 'publication-review':recordPublicationReview, inquiry: recordInquiry, 'manual-contact':createManualContact, 'publication-source':correctInquiryPublicationSource, 'live-source':correctInquiryLiveSource, 'demand-topic':saveDemandTopic, 'demand-topic-revise':reviseDemandTopic, lead: leadAction, 'agent-create': createAgent, 'agent-save': saveAgent, 'agent-action': agentAction };
+    const body = await readBody(req, action === 'openfind-import' ? 2 * 1024 * 1024 : action==='channel-import'?256*1024:MAX_BODY);
     try {
+      if(action==='channel-import'){
+        const {workspace,...result}=importChannel(user.email,body);
+        return json(res,200,workspace?{...result,workspace:publicWorkspace(workspace)}:result);
+      }
+      if(action==='intake'){
+        const {workspace,secret}=manageIntake(user.email,body);
+        return json(res,200,{workspace:publicWorkspace(workspace),secret});
+      }
       if (action === 'openfind-import') return json(res, 200, { workspace: publicWorkspace(importOpenFind(user.email, body)) });
       if (action === 'suggestion') return json(res, 200, await generateContactSuggestion(user.email, body));
       if (action === 'outreach') { const result=startOutreachDraft(user.email,body); return json(res,202,{workspace:publicWorkspace(result.workspace)}); }
@@ -1370,7 +1389,7 @@ const server = http.createServer(async (req, res) => {
         if (adminRoutes.has(name)) url.pathname = '/api/' + name;
         else if (name !== 'operations') return json(res, 404, { error: '没有这个接口' });
       }
-      if (!url.pathname.startsWith('/api/connector/') && !sameOriginMutation(req, origin)) return json(res, 403, { error: "请从 Harta 页面提交操作" });
+      if (!url.pathname.startsWith('/api/connector/') && !(/^\/api\/channel\/[a-f0-9]{16}-[a-f0-9]{48}$/.test(url.pathname)&&req.method==='POST'&&req.headers.authorization?.startsWith('Bearer ')) && !sameOriginMutation(req, origin)) return json(res, 403, { error: "请从 Harta 页面提交操作" });
       const expensive = (req.method === 'POST' && EXPENSIVE_ROUTES.has(url.pathname)) || (req.method === 'GET' && /^\/api\/reports\/[^/]+\/export\//.test(url.pathname));
       const startsJob = req.method === 'POST' && JOB_ROUTES.has(url.pathname);
       let release;
@@ -1396,6 +1415,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, { error: "这个地址只支持读取" }, { allow: 'GET, HEAD' });
+    if(!onAdminHost&&name.startsWith('/consult/')){
+      try{
+        const {entry,space}=resolveIntake(name.slice(9));
+        const page=intakePage(entry,space.customers.find(c=>c.id===entry.customerId).name);
+        res.writeHead(200,{...securityHeaders(),'content-type':'text/html; charset=utf-8','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow','cache-control':'no-store',
+          'content-security-policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"});
+        return res.end(req.method==='HEAD'?'':page);
+      }catch{return json(res,404,{error:'咨询入口已停用或不存在'});}
+    }
     const adminHome = ['/admin', '/admin/'].includes(name) || (onAdminHost && name === '/');
     const adminLogin = name === '/admin/login';
     if (name === '/login.html' && url.searchParams.get('next') === 'admin') {

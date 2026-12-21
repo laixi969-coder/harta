@@ -57,9 +57,9 @@ test('Creator replies are not classified as prospective buyers', async () => {
 });
 
 test('Real comment phrasing for link requests and short price questions has explicit evidence', () => {
-  for (const text of ['花瓶链接给一个', '礼貌问价', '这颗多少价啊', '什么价？'])
+  for (const text of ['花瓶链接给一个', '礼貌问价', '这颗多少价啊', '橱柜想换拉篮，能单独改吗？', '这款帆布包能放下14寸电脑吗？明天出差用。'])
     assert.equal(intentScore(text, new Date().toISOString()).recommended, true, text);
-  for (const text of ['不要链接了', '不用给我链接', '不问价'])
+  for (const text of ['不要链接了', '不用给我链接', '不问价', '什么价？', '多少钱？'])
     assert.equal(intentScore(text, new Date().toISOString()).recommended, false, text);
 });
 

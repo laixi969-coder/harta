@@ -25,7 +25,7 @@ try{
  const login=await context.request.post(`${origin}/api/login`,{data:{email:'66445039@qq.com',password:'browser-only-fixture-password'}});assert.equal(login.status(),200);
  const unauth=await browser.newContext();assert.equal((await unauth.request.get(`${origin}/api/openfind?customerId=c1`)).status(),401);await unauth.close();
  page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(origin);await page.locator('[data-nav=prospecting]').click();await page.getByRole('heading',{name:'实时搜索与自动获客'}).waitFor();
+ await page.goto(origin);await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();await page.getByRole('heading',{name:'实时搜索与自动获客'}).waitFor();
  // Actual Harta action starts the private worker; no manual JSON import is used.
  await page.locator('[data-of=sync]').click();
  await page.locator('.of-panel').getByText(/最近同步/).waitFor();

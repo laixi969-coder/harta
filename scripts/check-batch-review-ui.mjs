@@ -47,7 +47,7 @@ try {
   const active=page.locator('.studio-lane-active:visible').first();
   assert.equal(await active.locator('.studio-path-result strong').textContent(),'0');
   await active.getByText('1 位有实际联系记录',{exact:false}).waitFor();
-  await page.locator('[data-nav=prospecting]').click();
+  await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();
   await page.locator('.cm-acquisition-more summary').click();
   await page.locator('.cm-acquisition-more [data-acq-page=acquisition]').click();
   const frame=page.frameLocator('#cm-openfind iframe');

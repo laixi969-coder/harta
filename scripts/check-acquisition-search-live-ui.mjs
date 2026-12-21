@@ -25,7 +25,7 @@ try {
   writeWorkspace('66445039@qq.com',{seedVersion:999,customers:[{id:'synthetic',name:'合成厨房业务',hunt:'厨房收纳',pitch:'合成样例，仅用于搜索验收',drops:[]}],ledger:[],feedback:{},contentStates:{}});
   const chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';browser=await chromium.launch({headless:true,executablePath:process.env.HARTA_E2E_CHROME || (fs.existsSync(chrome)?chrome:chromium.executablePath())});
   const context=await browser.newContext();await context.addCookies([{name:cookie.split('=')[0],value:cookie.slice(cookie.indexOf('=')+1),url:origin}]);const page=await context.newPage();
-  await page.goto(origin+'/');await page.locator('[data-nav=prospecting]').click();await page.locator('.cm-acquisition-more > summary').click();await page.locator('#cm-openfind [data-cm=public-search]').click();
+  await page.goto(origin+'/');await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-cm-detail$=":research"] > summary').click();await page.locator('#cm-opportunities [data-cm=public-search]').click();
   const search=page.locator('[data-acq-form=search]');await search.locator('summary').filter({hasText:'更多搜索设置'}).click();await search.locator('[name=query]').fill('厨房收纳');await search.locator('[name=platform]').selectOption('both');
   const started=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/search')&&r.request().method()==='POST');await search.getByRole('button',{name:'开始查找需求'}).click();if(!(await started).ok())throw Error('搜索任务未启动');
   let task;const deadline=Date.now()+60000;while(Date.now()<deadline){task=readWorkspace('66445039@qq.com').acquisition.tasks.at(-1);if(task && task.status!=='running')break;await new Promise(resolve=>setTimeout(resolve,400));}

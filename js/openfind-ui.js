@@ -2,7 +2,7 @@ import { demandKeywords } from './demand-rules.js';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const names = {douyin:'抖音',xiaohongshu:'小红书'};
 const statuses = {disconnected:'未连接',opening:'正在打开',awaiting_login:'等待扫码',ready:'已验证登录',challenge:'需要本人验证',error:'连接失败',running:'进行中',paused:'已暂停',completed:'已完成',stopped:'已停止',failed:'失败'};
-const states = new Map(), drafts = new Map(), frames = new Map(), loading = new Set();
+const states = new Map(), drafts = new Map(), frames = new Map(), loading = new Set(), polling = new Set();
 let ctx, timer, pointerStart;
 const button=(action,label,id='',extra='')=>`<button type="button" class="btn ghost" data-of="${action}" data-id="${esc(id)}" ${extra}>${label}</button>`;
 const options=(values,value)=>values.map(([id,label])=>`<option value="${id}" ${id===value?'selected':''}>${label}</option>`).join('');
@@ -10,18 +10,73 @@ function inputs(businessId,kind){
   const d=drafts.get(`${businessId}:${kind}`)||{};
   return `<label>搜索关键词<input name="keyword" maxlength="100" required value="${esc(d.keyword||'')}" placeholder="例如：杭州厨房翻新"></label><label>平台<select name="platform">${options(Object.entries(names),d.platform||'xiaohongshu')}</select></label>`;
 }
+const editing=()=>document.hidden||ctx.isBusy?.()||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||document.activeElement?.closest('[data-of-form]');
 async function request(customerId,action,input={}){
+  const before=ctx.getWorkspace?.(), previous=states.get(customerId);
   const response=await fetch(action?'/api/openfind':`/api/openfind?customerId=${encodeURIComponent(customerId)}`,action?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...input,customerId,action})}:{});
   const result=await response.json();if(!response.ok)throw new Error(result.error||'平台操作失败');
-  if(!['frame','pointer'].includes(action))states.set(customerId,result.state);
-  if(result.workspace)ctx.setWorkspace(result.workspace);
+  if(!action&&(loading.has(customerId)||previous!==states.get(customerId)||editing()||before!==ctx.getWorkspace?.()||customerId!==ctx.getBusiness()))return;
+  if(action==='schedule')drafts.delete(customerId+':schedule');
+  if(!['frame','pointer'].includes(action)){
+    if(!result.state.sources)result.state.sources=states.get(customerId)?.sources;
+    states.set(customerId,result.state);
+  }
+  if(result.workspace){
+    if(!action&&before?.acquisition){
+      const scoped=(a,key)=>(a?.[key]||[]).filter(x=>x.customerId===customerId&&!x.demo);
+      const inbound=a=>scoped(a,'leads').reduce((n,l)=>n+(l.messages||[]).filter(m=>m.direction==='inbound').length,0);
+      const after=result.workspace.acquisition;
+      if(inbound(after)>inbound(before.acquisition))ctx.toast('收到新咨询，前往客户查看');
+      else if(['signals','works'].some(k=>scoped(after,k).length>scoped(before.acquisition,k).length))ctx.toast('已采集新记录，可在主动找客中核实');
+    }
+    ctx.setWorkspace(result.workspace);
+  }
   return result.state;
 }
 async function refresh(customerId){
-  if(!customerId||loading.has(customerId))return;loading.add(customerId);
-  try{await request(customerId);if(!document.activeElement?.closest('[data-of-form]') && !(document.activeElement?.matches('input,textarea,select,[contenteditable=true]') && document.activeElement.closest('[data-cm-form]')))(ctx.renderBackground||ctx.render)();}
-  catch(error){states.set(customerId,{...(states.get(customerId)||{}),error:error.message});}
-  finally{loading.delete(customerId);}
+  if(!customerId||editing()||loading.has(customerId)||polling.has(customerId))return;
+  polling.add(customerId);const previous=states.get(customerId);
+  try{if(await request(customerId))(ctx.renderBackground||ctx.render)();}
+  catch(error){if(!loading.has(customerId)&&previous===states.get(customerId))states.set(customerId,{...previous,error:error.message});}
+  finally{polling.delete(customerId);}
+}
+function sourceLabel(platform,source){
+  const providers={browser:'浏览器',tikhub:'TikHub',redfox:'RedFox',http:'HTTP'};
+  const status={...statuses,missing:'未配置',configured:'已配置，未验证',unsupported:'不支持评论采集'};
+  return names[platform]+' · '+providers[source.provider]+' · '+(status[source.status]||'待检查');
+}
+function watchStatus(s){
+  const plan=s.schedule;
+  if(!plan)return '';
+  if(!plan.enabled)return plan.pauseReason||'';
+  if(s.protection?.[plan.platform]?.paused)return '平台保护已暂停采集，请先检查连接';
+  if(s.workflows?.some(w=>w.status==='paused'))return '有已暂停的采集任务，待处理后继续';
+  const last=plan.lastRun;
+  if(!last)return '';
+  const jobs=last.kind==='workflow'?s.workflows:s.jobs, job=jobs?.find(j=>j.id===last.id);
+  return '上次执行 '+new Date(last.at).toLocaleString('zh-CN')+' · '+(last.error||job?.error||statuses[job?.status]||job?.message||'去任务记录核对结果');
+}
+export function monitorPanel(customerId,business,works,targets){
+  if(!states.has(customerId)&&!loading.has(customerId))queueMicrotask(()=>refresh(customerId));
+  const s=states.get(customerId)||{},d=drafts.get(customerId+':schedule')||s.schedule||{};
+  const selected=d.workIds||[], authors=d.targetIds||[];
+  const available=works.filter(w=>w.url&&!w.organization?.archived&&['抖音','小红书'].includes(w.platform));
+  const known=new Set(available.map(w=>w.targetId));
+  const accounts=targets.filter(t=>t.recordId&&!t.organization?.archived&&known.has(t.id));
+  const status=watchStatus(s),paused=s.schedule?.pauseReason||s.schedule?.enabled&&(s.protection?.[s.schedule.platform]?.paused||s.workflows?.some(w=>w.status==='paused'));
+  return `<details class="cm-panel hub-monitor"  data-cm-detail="${esc(customerId)}:monitor"><summary>持续监测${paused?' · 已暂停':s.schedule?.enabled?' · 已开启':''}</summary>
+    <div class="acts">${button('sources','检查本地配置')}<button type="button" class="btn ghost" data-acq-page="settings">管理数据源</button></div>
+    ${Object.keys(names).filter(k=>s.sources?.[k]).map(k=>`<p class="meta">${esc(sourceLabel(k,s.sources[k]))}</p>`).join('')}
+    ${status?`<p role="status">${esc(status)}</p>`:''}
+    ${s.schedule?.enabled?`<p>${esc([...(s.schedule.keywords||[s.schedule.keyword]),s.schedule.workIds?.length?s.schedule.workIds.length+' 篇作品':'',s.schedule.targetIds?.length?s.schedule.targetIds.length+' 个账号':''].filter(Boolean).join('、'))} · 每 ${s.schedule.minutes} 分钟轮询一项 · 下次 ${esc(new Date(s.schedule.nextAt).toLocaleString('zh-CN'))}</p>${button('disable-schedule','停止定时采集')}`:''}
+    <form class="cm-form" data-of-form="schedule">
+    <label>搜索词，逗号分隔<input name="keyword" maxlength="100" value="${esc(d.keyword||'')}" placeholder="${esc(demandKeywords(business)[0])}"></label>
+    <label>平台<select name="platform">${options(Object.entries(names),d.platform||'xiaohongshu')}</select></label>
+    <label>间隔（分钟）<input name="minutes" type="number" min="15" max="1440" required value="${esc(d.minutes||60)}"></label>
+    ${accounts.length?`<details><summary>监测账号下已采集作品的评论</summary><div class="hub-picks">${accounts.map(t=>`<label class="cm-check"><input type="checkbox" name="targetIds" value="${esc(t.id)}" ${authors.includes(t.id)?'checked':''}>${esc(t.platform+' · '+t.name)}</label>`).join('')}</div></details>`:''}
+    <details><summary>监测指定作品的新评论</summary><div class="hub-picks">${available.map(w=>`<label class="cm-check"><input name="workIds" type="checkbox" value="${esc(w.id)}" ${selected.includes(w.id)?'checked':''}>${esc(w.platform+' · '+(w.authorName||'')+' · '+w.title)}</label>`).join('')||'请先采集作品'}</div></details>
+    <p>每次执行一项，最多 10 个搜索词和 10 篇指定作品。所选账号下新增到当前业务的作品也会加入。运行会消耗采集额度，保存将替换本业务原计划。</p>
+    <button class="btn" type="submit">保存并开启监测</button><p class="cm-error" role="alert">${esc(s.error)}</p></form></details>`;
 }
 export function openFindPanel(customerId,business={}){
   if(!states.has(customerId)&&!loading.has(customerId))queueMicrotask(()=>refresh(customerId));
@@ -45,12 +100,12 @@ export async function refreshOpenFindWork(work) {
 export function openFindWorkActions(work){return work&&['抖音','小红书'].includes(work.platform)?`${button('comments','自动采集评论',work.id)}${button('detail','读取完整作品',work.id)}`:'';}
 export function initOpenFindUI(context){
   ctx=context;
-  for(const name of ['input','change'])document.body.addEventListener(name,event=>{const f=event.target.closest('[data-of-form]');if(f)drafts.set(`${ctx.getBusiness()}:${f.dataset.ofForm}`,Object.fromEntries(new FormData(f)));});
+  for(const name of ['input','change'])document.body.addEventListener(name,event=>{const f=event.target.closest('[data-of-form]');if(f)drafts.set(`${ctx.getBusiness()}:${f.dataset.ofForm}`,{...Object.fromEntries(new FormData(f)),workIds:new FormData(f).getAll('workIds'),targetIds:new FormData(f).getAll('targetIds')});});
   document.body.addEventListener('submit',async event=>{
     const f=event.target.closest('[data-of-form]');if(!f)return;event.preventDefault();
-    const customerId=ctx.getBusiness(),value=Object.fromEntries(new FormData(f)),action=f.dataset.ofForm==='schedule'?'schedule':event.submitter?.value||'search';
-    if(loading.has(customerId))return;loading.add(customerId);const buttons=[...f.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
-    try{await request(customerId,action,{...value,limit:Number(value.limit),searchLimit:Math.min(100,Number(value.limit)),minutes:Number(value.minutes),enabled:true});ctx.render();}
+    const customerId=ctx.getBusiness(),fd=new FormData(f),value={...Object.fromEntries(fd),workIds:fd.getAll('workIds'),targetIds:fd.getAll('targetIds')},action=f.dataset.ofForm==='schedule'?'schedule':event.submitter?.value||'search';
+    if(loading.has(customerId)){ctx.toast('正在刷新，请稍后再点一次');return;}loading.add(customerId);const buttons=[...f.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
+    try{await request(customerId,action,{...value,provider:states.get(customerId)?.sources?.[value.platform]?.provider,limit:Number(value.limit),searchLimit:Math.min(100,Number(value.limit)),minutes:Number(value.minutes),enabled:true});ctx.render();}
     catch(error){f.querySelector('.cm-error').textContent=error.message;}
     finally{loading.delete(customerId);buttons.forEach(b=>b.disabled=false);}
   });
@@ -58,7 +113,7 @@ export function initOpenFindUI(context){
     const b=event.target.closest('[data-of]');if(!b)return;const customerId=ctx.getBusiness(),action=b.dataset.of,id=b.dataset.id;
     if(action==='keyword'){drafts.set(`${customerId}:search`,{...(drafts.get(`${customerId}:search`)||{}),keyword:id});ctx.render();return;}
     if(action==='hide-frame'){frames.delete(customerId);ctx.render();return;}
-    if(loading.has(customerId))return;loading.add(customerId);b.disabled=true;
+    if(loading.has(customerId)){ctx.toast('正在刷新，请稍后再点一次');return;}loading.add(customerId);b.disabled=true;
     try{
       if(action==='frame'){frames.set(customerId,{...await request(customerId,'frame',{platform:id}),platform:id});}
       else if(['repair-network','system-network'].includes(action)){await request(customerId,'network',{platform:id,mode:action==='repair-network'?'direct':'system'});await request(customerId,'login',{platform:id});frames.set(customerId,{...await request(customerId,'frame',{platform:id}),platform:id});}
@@ -71,5 +126,5 @@ export function initOpenFindUI(context){
   document.body.addEventListener('pointerup',async event=>{const image=event.target.closest('[data-of-frame]'),start=pointerStart;pointerStart=null;if(!image||!start||start.customerId!==ctx.getBusiness()){if(start)loading.delete(start.customerId);return;}const box=image.getBoundingClientRect(),toX=(event.clientX-box.left)*1280/box.width,toY=(event.clientY-box.top)*860/box.height;
     try{await request(start.customerId,'pointer',{...start,...(Math.abs(toX-start.x)+Math.abs(toY-start.y)>10?{toX,toY}:{})});frames.set(start.customerId,{...await request(start.customerId,'frame',{platform:start.platform}),platform:start.platform});ctx.render();}catch(error){ctx.toast(error.message);}finally{loading.delete(start.customerId);}
   });
-  clearInterval(timer);timer=setInterval(()=>{if(['prospecting','conversations'].some(view=>document.querySelector(`[data-view=${view}]`)?.getClientRects().length))void refresh(ctx.getBusiness());},5000);
+  clearInterval(timer);timer=setInterval(()=>{if(['prospecting','conversations','workbench','opportunities'].some(view=>document.querySelector(`[data-view=${view}]`)?.getClientRects().length))void refresh(ctx.getBusiness());},5000);
 }

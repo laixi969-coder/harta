@@ -43,7 +43,6 @@ document.addEventListener('harta-content-tab',event=>{
   const active=event.detail==='review'?'account-review':'content-home';
   document.querySelectorAll('.rail [data-nav]').forEach(a=>{const on=a.dataset.nav===active;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
   updateNavigation(active);
-  const heading=document.querySelector('#cm-content-home h1');if(heading)heading.textContent=event.detail==='review'?'账号复盘':'内容创作';
 });
 const state = {
   view: "workbench",
@@ -717,10 +716,10 @@ function nav(view) {
   preserveCommerceDrafts();
   if(view==='account-review'){setContentWorkspaceTab('review');view='content-home';}
   if (view === 'settings') { void openPlatformDataSettings(); void openCostSettings(); }
-  if (view === 'prospecting') { openAcquisitionPage('discover'); return; }
+  if (view === 'prospecting') view='opportunities';
   if (view !== 'openfind' && new URLSearchParams(location.search).has('acqPage')) history.replaceState(null, '', '/');
   state.view = view;
-  const activeView = view === 'content-home' && contentWorkspaceTab()==='review' ? 'account-review' : view === 'today' ? (state.contentOnly || !currentPack() || currentPack()?.tier === '今日' ? 'content-home' : 'pack') : view === 'acquisition' ? (document.querySelector('[data-view=acquisition]').dataset.journey === 'content' ? 'content-home' : 'prospecting') : view === 'leads' ? 'conversations' : view === 'openfind' ? acquisitionActiveSection() : ['prospecting-archive','review'].includes(view) ? 'prospecting' : view;
+  const activeView = view === 'content-home' && contentWorkspaceTab()==='review' ? 'account-review' : view === 'today' ? (state.contentOnly || !currentPack() || currentPack()?.tier === '今日' ? 'content-home' : 'pack') : view === 'acquisition' ? (document.querySelector('[data-view=acquisition]').dataset.journey === 'content' ? 'content-home' : 'prospecting') : view === 'leads' ? 'conversations' : view === 'openfind' ? acquisitionActiveSection() : ['opportunities','prospecting-archive','review'].includes(view) ? 'prospecting' : view;
   updateNavigation(activeView);
   const secondary=document.querySelector(`.rail-more [data-nav="${activeView}"]`);
   document.querySelector('.rail-more').open=false;
@@ -2012,7 +2011,7 @@ function bind() {
 
 let customerOpenRequest = 0;
 async function useCustomer(id, packId, contentOnly = false) {
-  const request = ++customerOpenRequest;
+  const request = ++customerOpenRequest, fromView = state.view;
   try {
   const res = await fetch("/api/using", {
     method: "POST",
@@ -2020,7 +2019,8 @@ async function useCustomer(id, packId, contentOnly = false) {
     body: JSON.stringify({ id }),
   });
   const data = await res.json();
-  if (request !== customerOpenRequest) return false;
+  // A slow business switch must not take the user back out of a newer view.
+  if (request !== customerOpenRequest || fromView !== state.view) return false;
   if (!res.ok) {
     toast(data.error || "切不过去");
     return false;
