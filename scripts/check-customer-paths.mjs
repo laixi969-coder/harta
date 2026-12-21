@@ -38,10 +38,18 @@ try {
  await page.route('https://**/*',r=>r.abort());
  const snap=async(name,p=page)=>{if(proof)await p.screenshot({path:path.join(proof,name+'.png'),mask:[p.locator('#who')],maskColor:'#81746e'});};
  const nav=async key=>{
-   if(await page.locator('#mobile-menu-toggle').isVisible())await page.locator('#mobile-menu-toggle').click();
-   await page.locator('[data-nav="'+key+'"]').click();
+   const link=page.locator('[data-nav="'+key+'"]');
+   if(await page.locator('#mobile-menu-toggle').isVisible()){
+     await page.locator('.hub-shortcuts [data-nav="'+key+'"]').waitFor({state:'visible',timeout:3000});
+   }
+   await link.click();
  };
  const crm=page.locator('#cm-conversations');
+ // datetime-local omits zero seconds when normalizing its value.
+ const localReplyTime=()=>page.evaluate(()=>{
+   const t=new Date();
+   return new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,t.getSeconds()?19:16);
+ });
  const open=async (name,host=page)=>{
     const form=host.locator('[data-cm-form="'+name+'"]').first();
     if(!await form.isVisible())await form.locator('xpath=ancestor::details[1]/summary').click();
@@ -99,14 +107,16 @@ try {
  assert.equal(copied.workspace.acquisition.leads[0].messages.at(-1).status,'copied');
  await post('acquisition/lead',{action:'sent',leadId,messageId,confirmed:true,sentAt:new Date().toISOString(),note:'隔离测试数据，不触发实际发送'});
  await post('acquisition/inquiry',{customerId:'c1',platform:'小红书',accountId:'xhs',leadId,authorName:'林女士',channel:'私信',text:'柜内净宽60厘米，希望周六量尺',receivedAt:new Date().toISOString(),evidence:'隔离样例回复'});
- await page.reload();await page.locator('#cm-workbench h1').waitFor();await nav('conversations');
- await crm.locator('.hub-incoming').click();
+ await page.reload();await page.locator('#cm-workbench h1').waitFor();
+ await page.locator('#cm-workbench .studio-action-strip').getByRole('button',{name:'查看来信'}).click();
+ await crm.locator('.hub-message:focus').waitFor();
+ assert.equal(await page.locator('#hub-reply-count').textContent(),'1');
  await qualify('样例已核实承接范围，已约周六量尺');
  const activeReply=await open('hub-reply',crm);
  await activeReply.locator('[name=text]').fill('样例：已登记周六量尺意向。');
  await activeReply.locator('[name=note]').fill('隔离测试，无对外发送');
  await activeReply.locator('[name=confirmed]').check();
- await activeReply.locator('[name=sentAt]').fill(await page.evaluate(()=>{const t=new Date();return new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,19);}));
+ await activeReply.locator('[name=sentAt]').fill(await localReplyTime());
  await send(activeReply,'acquisition/operations');
  console.log('主动路径通过：重复导入、求助原帖和评论分流、核实、分配、草稿、联系记录、回复与 A 级。');
  const sale=await open('opportunity',crm);
@@ -116,7 +126,9 @@ try {
  await sale.locator('[name=note]').fill('仅验收成交归因，无实际交易');
  await send(sale,'acquisition/commerce');
  await nav('content-home');
- const create=await open('hub-intake');
+ await page.locator('[data-cm=hub-intakes]').click();
+ const create=page.locator('[data-cm-form=hub-intake]');
+ await create.waitFor();
  assert.match(await create.innerText(),/向「测试业务」/);
  await create.locator('[name=title]').fill('预约橱柜改造咨询');
  await create.locator('[name=question]').fill('你想改造橱柜的哪个部分？');
@@ -173,25 +185,32 @@ try {
  await snap('04-inbox');
  await qualify('样例：已与客户确认周六安排，服务区域符合');
  await nav('account-review');
- await page.locator('.hub-report').getByText(/新增有效客户 1 位/).waitFor();
+ const metric=key=>page.locator(`.hub-metrics [data-id="${key}"] strong`);
+ assert.equal(await metric('effective').innerText(),'1');
  await nav('conversations');
  const reply=await open('hub-reply',crm);
  await reply.locator('[name=text]').fill('样例：上门前请先核对滑轨尺寸。');
  await reply.locator('[name=note]').fill('隔离样例，不对外发送');
  await reply.locator('[name=confirmed]').check();
- const local=await page.evaluate(()=>{const t=new Date();return new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,19);});
- await reply.locator('[name=sentAt]').fill(local);
+ await reply.locator('[name=sentAt]').fill(await localReplyTime());
  await send(reply,'acquisition/operations');
  assert.equal(await crm.locator('.hub-incoming').count(),0);
  console.log('内容路径通过：登记发布、绑定咨询、无登录手机提交、重放去重、授权核实、实际回复登记。');
  await nav('account-review');
  const report=page.locator('.hub-report');
- await report.getByText(/新增有效客户 2 位\s+成交 1 位/).waitFor();
+ assert.equal(await metric('effective').innerText(),'2');
+ assert.equal(await metric('won').innerText(),'1');
+ await metric('won').click();
+ assert.equal(await report.locator('.hub-source summary .hub-bar i').first().evaluate(el=>el.getBoundingClientRect().width/el.parentElement.getBoundingClientRect().width),1);
+ await metric('effective').click();
  const spend=await open('hub-spend');
  await spend.locator('[name=cost]').fill('35.5');await spend.locator('[name=minutes]').fill('20');
  await send(spend,'acquisition/operations');
- await report.getByText('35.5',{exact:true}).first().waitFor();
- await report.locator('tbody tr').filter({hasText:'主动'}).getByText('1 / 1',{exact:false}).first().waitFor();
+ const activeRow=report.locator('.hub-source').filter({hasText:'主动'}).first();
+ await activeRow.locator(':scope > summary').click();
+ await activeRow.getByText('35.5',{exact:true}).first().waitFor();
+ await activeRow.getByText('1 / 1',{exact:true}).waitFor();
+ await activeRow.locator(':scope > summary').click();
  if(proof){
    await page.setViewportSize({width:1440,height:1180});
    await report.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
@@ -201,6 +220,12 @@ try {
    await page.setViewportSize({width:375,height:820});await nav(key);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),key+' 超宽');
    if(key==='prospecting')await snap('06-phone');
+   if(key==='account-review'){
+     await activeRow.locator(':scope > summary').click();
+     assert.ok(await activeRow.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+     await activeRow.getByText('1 / 1',{exact:true}).waitFor();
+     await snap('07-analytics-phone');
+   }
  }
  const channel=await post('acquisition/intake',{customerId:'c1',kind:'企微',title:'样例渠道'});
  const entryId=channel.workspace.acquisition.intakes.at(-1).id;

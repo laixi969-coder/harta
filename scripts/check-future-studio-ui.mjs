@@ -16,7 +16,8 @@ let server,browser,page;
 const spacingFindings=[];
 async function spacingIssues(page,label){
   return page.evaluate((label)=>{
-    const visible=el=>el&&el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
+    // Closed disclosure content can still have layout rectangles in Chromium.
+    const visible=el=>el&&el.getClientRects().length&&el.checkVisibility({visibilityProperty:true});
     const path=el=>{const parts=[];let node=el;while(node&&parts.length<4){parts.unshift(node.tagName.toLowerCase()+(node.id?'#'+node.id:'')+(node.classList.length?'.'+[...node.classList].slice(0,2).join('.'):''));node=node.parentElement;}return parts.join(' > ');};
     const candidate=el=>{
       if(!visible(el)||el.matches('#root,.app-shell,.main-shell,.main-content'))return false;
@@ -47,7 +48,7 @@ async function contrastCheck(page,label,selector){
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});canvas.width=canvas.height=1;
     const rgba=value=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=value;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data].map((x,i)=>i===3?x/255:x);};
     const lum=color=>color.slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
-    return [...document.querySelectorAll(selector||'.studio-primary-nav a,.studio-lane h2,.studio-path-result strong,.studio-path-result small,.studio-lane footer .btn,.studio-path-stats dt,.studio-entry strong,.studio-entry small,#cm-content-home h1,#content-library h2,#content-library .meta,.cm-content-toolbar .btn,.cm-content-tabs [role=tab],#mast-date,.studio-week-plan h3,.studio-week-plan p,.studio-week-plan .btn,.hook h1,.hook p,.cm-heading h1,.cm-heading p,.acq-priority h2,.acq-priority p,.agent-heading h2,.cm-panel>h2:first-child,.cm-panel>summary:first-child,.cm-panel>.cm-form>h2:first-child')].filter(el=>el.getClientRects().length).map(el=>{
+    return [...document.querySelectorAll(selector||'.studio-primary-nav a,.studio-lane h2,.hub-lane-total b,.hub-lane-total span,.studio-lane footer .btn,.studio-path-stats dt,.studio-entry strong,.studio-entry small,#cm-content-home h1,#content-library h2,#content-library .meta,.cm-content-toolbar .btn,.cm-content-tabs [role=tab],#mast-date,.studio-week-plan h3,.studio-week-plan p,.studio-week-plan .btn,.hook h1,.hook p,.cm-heading h1,.cm-heading p,.acq-priority h2,.acq-priority p,.agent-heading h2,.cm-panel>h2:first-child,.cm-panel>summary:first-child,.cm-panel>.cm-form>h2:first-child')].filter(el=>el.getClientRects().length).map(el=>{
       const layers=[];let parent=el;while(parent){layers.unshift(rgba(getComputedStyle(parent).backgroundColor));parent=parent.parentElement;}
       const bg=layers.reduce((under,c)=>c.slice(0,3).map((v,i)=>v*c[3]+under[i]*(1-c[3])),[255,255,255]);
       const color=rgba(getComputedStyle(el).color),ink=color.slice(0,3).map((v,i)=>v*color[3]+bg[i]*(1-color[3]));
@@ -76,7 +77,7 @@ try{
   await context.request.post(origin+'/api/login',{data:{email:'66445039@qq.com',password:'isolated-design-password'}});
   await page.goto(origin,{waitUntil:'domcontentloaded'});await page.locator('#cm-workbench h1').waitFor();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
-  assert.equal(await page.locator('#cm-workbench h1').innerText(),'经营总览');
+  assert.equal(await page.locator('#cm-workbench h1').innerText(),'今日');
   assert.equal(await page.locator('.studio-lane:visible').count(),2);
   const nav=await page.locator('.rail').boundingBox();assert.ok(nav.width>=1360 && nav.height<90 && Math.abs(nav.x * 2 + nav.width - 1440)<2,'Top navigation, no left rail');
   const primary=await page.locator('.studio-primary-nav').boundingBox(),aux=await page.locator('.studio-aux-nav').boundingBox();assert.ok(Math.abs(primary.y-aux.y)<4,'Primary and auxiliary navigation share one row');
@@ -87,7 +88,7 @@ try{
   await page.locator('[data-cm=review-home]').click();await page.locator('#content-panel-review').waitFor({state:'visible'});
   assert.equal(await page.locator('[data-nav=account-review]').getAttribute('aria-current'),'page');
   await page.locator('[data-nav=content-home]').click();await page.locator('#content-panel-library').waitFor({state:'visible'});
-  await page.locator('[data-cm=content-feed]').click();const settings=page.locator('#cm-content-scope details:has(> summary:text-is("平台、形式与传播用途"))');await settings.locator('summary').click();const entry=page.locator('#cm-content-scope [name=creationEntry]');await entry.waitFor();assert.equal(await entry.inputValue(),'feed');
+  if(!await page.locator('[data-cm=content-feed]').isVisible())await page.locator('.hub-tools > summary').click();await page.locator('[data-cm=content-feed]').click();const settings=page.locator('#cm-content-scope details:has(> summary:text-is("平台、形式与传播用途"))');await settings.locator('summary').click();const entry=page.locator('#cm-content-scope [name=creationEntry]');await entry.waitFor();assert.equal(await entry.inputValue(),'feed');
   const createPlatform=page.locator('#cm-content-scope [name=creationPlatform]');
   await createPlatform.selectOption('视频号');assert.equal(await createPlatform.inputValue(),'视频号');
   const createForm=page.locator('#cm-content-scope [data-cm-form=generate]');
@@ -96,7 +97,7 @@ try{
   await createPlatform.selectOption('朋友圈');assert.equal(await createForm.locator('[name=creationFormat]').inputValue(),'');
   await createPlatform.selectOption('');
   await page.locator('#cm-content-scope [name=distributionIntent]').selectOption('mixed');
-  await page.locator('[data-nav=content-home]').click();await page.locator('[data-cm=content-platform]').click();await entry.waitFor();assert.equal(await entry.inputValue(),'platform');assert.equal(await page.locator('#cm-content-scope [name=distributionIntent]').inputValue(),'mixed');
+  await page.locator('[data-nav=content-home]').click();if(!await page.locator('[data-cm=content-platform]').isVisible())await page.locator('.hub-tools > summary').click();await page.locator('[data-cm=content-platform]').click();await entry.waitFor();assert.equal(await entry.inputValue(),'platform');assert.equal(await page.locator('#cm-content-scope [name=distributionIntent]').inputValue(),'mixed');
   await page.locator('[data-nav=content-home]').click();await contrastCheck(page,'dark content');spacingFindings.push(...await spacingIssues(page,'dark content'));await page.screenshot({path:path.join(output,'content-dark.png')});
   await page.locator('#content-library [data-cm=open-pack]').click();await page.getByText('脚本、直播与封面制作',{exact:true}).first().waitFor();
   await page.screenshot({path:path.join(output,'production-dark.png')});
@@ -166,8 +167,23 @@ try{
   await page.locator('[data-theme-toggle]').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');await contrastCheck(page,'light content');await page.screenshot({path:path.join(output,'content-light.png')});
   await page.locator('[data-nav=workbench]').click();await contrastCheck(page,'light overview');spacingFindings.push(...await spacingIssues(page,'light overview'));await page.screenshot({path:path.join(output,'overview-light.png')});
   const more=page.locator('.rail-more');
+  const openView=async route=>{
+    const parents={products:'customers',pack:'customers',delivery:'settings',agents:'settings',leads:'conversations',ledger:'account-review'};
+    const destination=parents[route]||route;
+    const toggle=page.locator('#mobile-menu-toggle');
+    if(['customers','connections','settings'].includes(destination)&&await toggle.isVisible())await toggle.click();
+    if(['customers','connections'].includes(destination)&&!await more.evaluate(el=>el.open))await more.locator('summary').click();
+    await page.locator(`[data-nav="${destination}"]`).click();
+    if(parents[route]){
+      const scope=page.locator(`[data-view="${destination==='account-review'?'content-home':destination}"]`);
+      const link=scope.locator(route==='leads'?'.hub-settings [data-cm=old-leads]':`[data-cm="go-${route}"]`).first();
+      if(!await link.isVisible())await link.locator('xpath=ancestor::details[1]/summary').click();
+      await link.click();
+    }
+    await page.locator(`[data-view="${route}"]`).waitFor({state:'visible'});
+  };
   for(const route of ['products','customers','connections','delivery','agents','pack','leads','ledger']){
-    await more.locator('summary').click();await more.locator(`[data-nav="${route}"]`).click();await page.locator(`[data-view="${route}"]`).waitFor({state:'visible'});assert.equal(await more.evaluate(el=>el.open),false);
+    await openView(route);assert.equal(await more.evaluate(el=>el.open),false);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,route+' desktop overflow');
     await page.locator(`[data-view="${route}"] details`).evaluateAll(els=>els.forEach(el=>el.open=true));await page.waitForTimeout(100);
     spacingFindings.push(...await spacingIssues(page,route+' light'));await contrastCheck(page,route+' light');
@@ -185,7 +201,7 @@ try{
   await page.locator('[data-nav=workbench]').click();await page.locator('[data-theme-toggle]').click();
   await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();await acquisition.locator('.main-content').waitFor();assert.equal(await acquisition.locator('html').getAttribute('data-theme'),'dark');await contrastCheck(page.frames().find(f=>f.url().includes('/openfind?')),'dark acquisition','.btn.primary,.search-panel label,.search-panel .field-label,.page-heading h1,.results-toolbar button,.xhs-icon');spacingFindings.push(...await spacingIssues(page.frames().find(f=>f.url().includes('/openfind?')),'dark acquisition find works'));await page.screenshot({path:path.join(output,'acquisition-dark.png')});await page.locator('[data-acq-page=comments]').click();await acquisition.locator('.comment-inspector').waitFor();await contrastCheck(page.frames().find(f=>f.url().includes('/openfind?')),'dark comment status','.live-bar>span,.live-bar>b,.live-bar b span,.page-heading h1,.filter-tabs button');await page.locator('[data-nav=workbench]').click();
   for(const route of ['products','customers','connections','delivery','agents','pack','leads','ledger']){
-    await more.locator('summary').click();await more.locator(`[data-nav="${route}"]`).click();await page.locator(`[data-view="${route}"]`).waitFor({state:'visible'});
+    await openView(route);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,route+' dark desktop overflow');
     await page.locator(`[data-view="${route}"] details`).evaluateAll(els=>els.forEach(el=>el.open=true));await page.waitForTimeout(100);
     spacingFindings.push(...await spacingIssues(page,route+' dark'));await contrastCheck(page,route+' dark');
@@ -198,7 +214,7 @@ try{
   for(const width of [320,375,390,414,768,1024]){
     await page.setViewportSize({width,height:960});
     for(const route of spacingRoutes){
-      await page.evaluate(route=>document.querySelector(`[data-nav="${route}"]`)?.click(),route);await page.locator(`[data-view="${route}"]`).waitFor({state:'visible'});
+      await openView(route);
       await page.locator(`[data-view="${route}"] details`).evaluateAll(els=>els.forEach(el=>el.open=true));await page.waitForTimeout(40);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${route} overflow at ${width}`);
       spacingFindings.push(...await spacingIssues(page,`${route} at ${width}`));

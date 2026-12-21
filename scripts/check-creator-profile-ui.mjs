@@ -24,7 +24,7 @@ try{
   await post('/api/login',{email:'66445039@qq.com',password:'isolated-review-password'});
   const openProfile=async()=>{
     await page.goto(origin,{waitUntil:'domcontentloaded'});await page.locator('#cm-workbench h1').waitFor();
-    await page.locator('[data-nav=content-home]').click();await page.locator('#cm-content-home [data-cm=creator-profile]').click();await page.locator('[data-creator-profile] [name=profile-identity]').waitFor();
+    await page.locator('[data-nav=content-home]').click();if(!await page.locator('#cm-content-home [data-cm=creator-profile]').isVisible())await page.locator('.hub-tools > summary').click();await page.locator('#cm-content-home [data-cm=creator-profile]').click();await page.locator('[data-creator-profile] [name=profile-identity]').waitFor();
   };
   await openProfile();const section=page.locator('[data-creator-profile]'),identity=section.locator('[name=profile-identity]'),voice=section.locator('[name=profile-voice]');
   const save=async(action)=>{const response=page.waitForResponse(r=>r.url().endsWith('/api/creator-profile') && r.request().method()==='POST');await section.locator(`[data-growth-action="${action}"]`).click();assert.ok((await response).ok());};
@@ -52,7 +52,7 @@ try{
   const stale=page.waitForResponse(r=>r.url().endsWith('/api/creator-profile'));await section.locator('[data-growth-action=profile]').click();assert.equal((await stale).status(),400);await section.locator('[data-profile-status]').getByText('人设草稿已被修改，请重新载入已保存资料').waitFor();assert.equal(await voice.inputValue(),'本地未保存');
   await section.locator('[data-growth-action=profile-reload]').click();assert.equal(await voice.inputValue(),'另一窗口草稿');assert.equal((await workspace()).customers[0].creatorProfile.fields.voice,'保存期间继续输入');
   // Visible handoff from content home, draft persistence, explicit adoption and withdrawal.
-  const openEntry=async()=>{await page.locator('[data-nav=content-home]').click();await page.locator('[data-cm=contact-entry]').click();await section.locator('[name=profile-contactEntry]').waitFor();};
+  const openEntry=async()=>{await page.locator('[data-nav=content-home]').click();if(!await page.locator('[data-cm=contact-entry]').isVisible())await page.locator('.hub-tools > summary').click();await page.locator('[data-cm=contact-entry]').click();await section.locator('[name=profile-contactEntry]').waitFor();};
   await openEntry();assert.ok((await section.boundingBox()).width>900,'Creator profile uses the desktop workspace, not one legacy column');const entry=section.locator('[name=profile-contactEntry]'),entryRow=section.locator('[data-profile-field=contactEntry]');
   assert.equal(await entry.evaluate(el=>document.activeElement===el),true);
   await entry.fill('小红书：站内私信说明尺寸；公众号：菜单预约咨询');await save('profile-save-draft');await section.locator('[data-profile-status]').getByText('已保存').waitFor();

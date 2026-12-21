@@ -41,7 +41,7 @@ const updateNavigation = installResponsiveNavigation();
 document.addEventListener('harta-content-tab',event=>{
   if(state.view!=='content-home')return;
   const active=event.detail==='review'?'account-review':'content-home';
-  document.querySelectorAll('.rail [data-nav]').forEach(a=>{const on=a.dataset.nav===active;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+  document.querySelectorAll('.rail [data-nav],.hub-shortcuts [data-nav]').forEach(a=>{const on=a.dataset.nav===active;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
   updateNavigation(active);
 });
 const state = {

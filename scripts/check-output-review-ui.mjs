@@ -27,7 +27,7 @@ try{
   browser=await chromium.launch({headless:true,...fs.existsSync(chrome)?{executablePath:chrome}:{}});
   const context=await browser.newContext({viewport:{width:390,height:844},extraHTTPHeaders:{origin},reducedMotion:'reduce'});
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(15000);page.setDefaultNavigationTimeout(45000);
-  await page.goto(origin,{waitUntil:"domcontentloaded"});await page.locator('.hero-copy').getByRole('link',{name:'申请开通'}).click();
+  await page.goto(origin,{waitUntil:"domcontentloaded"});await page.locator('.hero-access').getByRole('link',{name:'申请开通'}).click();
   await page.locator('#pricing-plan').selectOption('studio');await page.locator('#opening-email').fill(fixture);
   await page.locator('#opening button').click();await page.locator('#opening-status').getByText(/申请已交给 Harta 管理员/).waitFor();
   assert.notEqual((await context.request.get(origin+'/api/users')).status(),200);

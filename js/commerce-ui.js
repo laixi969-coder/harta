@@ -46,7 +46,7 @@ const opts=(rows,value)=>rows.map(r=>{const [id,label]=Array.isArray(r)?r:[r,r];
 const field=(name,label,value='',required=false,type='text',max=2000)=>`<label>${esc(label)}<input name="${name}" type="${type}" value="${esc(value)}" maxlength="${max}" ${required?'required':''}></label>`;
 const area=(name,label,value='',required=false,max=3000)=>`<label>${esc(label)}<textarea name="${name}" rows="3" maxlength="${max}" ${required?'required':''}>${esc(value)}</textarea></label>`;
 const select=(name,label,rows,value='')=>`<label>${esc(label)}<select name="${name}">${opts(rows,value)}</select></label>`;
-const button=(act,label,id='',main=false)=>`<button type="button" class="btn ${main?'':'ghost'}" data-cm="${act}" data-id="${esc(id)}">${esc(label)}</button>`;
+const button=(act,label,id='',main=false,messageId)=>`<button type="button" class="btn ${main?'':'ghost'}" data-cm="${act}" data-id="${esc(id)}"${messageId?` data-message="${esc(messageId)}"`:''}>${esc(label)}</button>`;
 const anchor=(url,label)=>{try{const u=new URL(url);if(['https:','http:'].includes(u.protocol))return `<a class="btn ghost" target="_blank" rel="noopener noreferrer" href="${esc(u.href)}">${esc(label)} ↗</a>`;}catch{}return '';};
 const empty=(title,note,action='')=>`<div class="cm-empty ui-empty"><h2 class="ui-empty-title">${esc(title)}</h2><p class="ui-empty-description">${esc(note)}</p>${action?`<div class="ui-empty-actions">${action}</div>`:''}</div>`;
 const topicBoardStates=new Map();
@@ -110,7 +110,7 @@ function opportunityHome(queue){
 }
 function weeklySummary(c){
   const r=acquisitionReport(data(),c.id);
-  return '<div class="hub-summary"><strong>近 7 天新增有效客户 '+r.total+' 位</strong><span>成交 '+r.won+' 位</span>'+button('review-home','查看来源')+'</div>';
+  return `<button type="button" class="hub-summary" data-cm="review-home" title="查看获客分析">近 7 天 <span>首次有效 <b>${r.total}</b></span><span>成交 <b>${r.won}</b></span><span aria-hidden="true">›</span></button>`;
 }
 function today(queue){
   const now=new Date(), pending=queue.ready.length;
@@ -118,13 +118,15 @@ function today(queue){
   const c=customer(), next=nextAction(c,data(),ws().contentStates || {},now,actions), packs=[...(c.drops||[]),...(c.packs||[])];
   const empty=!packs.some(isRealEvidence) && !c.demandTopics?.length && !c.topicBoard?.length &&
     !['works','signals','leads','publications'].some(key=>rows(key).some(isRealEvidence));
+  const mainAction=button(next.action,next.messageId?'查看来信':next.label,next.action==='pending-needs'?queue.ready[0]?.id:next.id,true,next.messageId);
   const start=empty?`<section class="first-tasks" aria-label="开始经营">
-    <div><h2>主动获客</h2>${button('go-prospecting','找第一条需求','',true)}${button('import-needs','导入已有需求')}</div>
-    <div><h2>内容创作</h2>${button('content','做第一篇内容','',true)}${button('go-content-home','查看创作方式')}</div>
-  </section>`:`<section class="cm-next studio-action-strip"><div><h2>${esc(next.title)}</h2>${next.note?`<p>${esc(next.note)}</p>`:''}</div>${button(next.action,next.label,next.id,true)}</section>`;
-  return heading('今日','')+weeklySummary(c)+start+(empty?'':studioAcquisitionOverview(c,data(),ws().contentStates,queue.ready,results))+`
-    <div class="cm-convergence">${button('go-conversations','查看客户跟进')}</div>
-    ${empty?'':followupQueue(actions)}
+    <div><h2>主动找客</h2>${button('go-prospecting','找第一条需求','',true)}${button('import-needs','导入已有需求')}</div>
+    <div><h2>内容获客</h2>${button('content','做第一篇内容','',true)}${button('creation-options','查看创作方式')}</div>
+  </section>`:next.action==='go-content-home'?'':`<section class="cm-next studio-action-strip"><div><h2>${esc(next.action==='pending-needs'?pending+' 条需求待核实':next.title)}</h2>${next.note?`<p>${esc(next.note)}</p>`:''}</div>${mainAction}</section>`;
+  const followups=actions.filter(a=>a.action!=='pending-needs'&&
+    !(a.label==='待回复'&&a.action===next.action&&a.id===next.id&&a.messageId===next.messageId));
+  return heading('今日','')+start+(empty?'':weeklySummary(c)+studioAcquisitionOverview(c,data(),ws().contentStates,queue.ready,results))+`
+    ${followups.length?followupQueue(followups):''}
     <details class="cm-panel" data-cm-detail="${businessId}:all-results"><summary>全部业务结果</summary>${resultCards(results)}</details>
     ${packs.some(p=>p.productReview?.required)?`<section class="cm-panel"><h2>资料更新后，核对待用内容</h2>${packs.filter(p=>p.productReview?.required).map(p=>`<article class="cm-row"><strong>${esc(p.title||'内容批次')}</strong>${button('open-pack','核对内容',p.id)}</article>`).join('')}</section>`:''}
     <details class="cm-support" data-cm-detail="${businessId}:business-support"><summary>补充业务资料</summary><div class="acts">${button('go-products','维护产品与服务')}${button('knowledge','查看业务资料')}${button('keyword-scope','领域关键词',JSON.stringify(['领域',c.hunt||'']))}${button('keyword-scope','品牌关键词',JSON.stringify(['品牌',c.name]))}</div>${businessForm()}</details>`;
@@ -140,11 +142,14 @@ function contentHome(){
   const tabPanel=(id,html)=>`<div id="content-panel-${id}" class="cm-content-tab-panel" role="tabpanel" aria-labelledby="content-tab-${id}" ${activeTab===id?'':'hidden'}>${html}</div>`;
   return heading(activeTab==='review'?'获客分析':'内容获客','')+`
     <div class="creation-tools" ${activeTab==='review'?'hidden':''}>
-    <div class="cm-content-toolbar"><div class="acts">${button('content',packs.length?'创作新内容':'开始创作','',true)}${button('creator-profile','创作者资料')}${button('contact-entry','咨询承接')}${button('creation-standards','创作标准')}<button type="button" class="btn ghost" data-acq-page="studio">作品草稿</button></div></div>
-    ${panel('creation-advanced','按用途创作',studioCreationEntrances())}
-    </div>
+    <div class="cm-content-toolbar"><div class="acts">${button('content',packs.length?'创作新内容':'开始创作','',true)}${button('hub-intakes','咨询入口')}
+    <button type="button" class="btn ghost" data-acq-page="studio">作品草稿</button></div>
+    <details class="hub-tools" data-cm-detail="${esc(businessId)}:creation-options"><summary>创作设置</summary>
+      <div class="acts">${button('creator-profile','创作者资料')}${button('contact-entry','文案联系方式')}${button('creation-standards','创作标准')}</div>
+      ${studioCreationEntrances()}
+    </details></div></div>
     <div class="cm-content-tabs" role="tablist" aria-label="内容工作区">${tabs.map(([id,label])=>`<button type="button" id="content-tab-${id}" role="tab" data-cm="content-tab" data-content-tab="${id}" data-id="${id}" aria-selected="${activeTab===id}" aria-controls="content-panel-${id}" tabindex="${activeTab===id?'0':'-1'}">${label}</button>`).join('')}</div>
-    ${tabPanel('library',`<section class="cm-panel cm-content-library" id="content-library" tabindex="-1"><h2>内容库</h2>${packPage.items.map(p=>`<article class="cm-row"><div><strong>${esc(p.title||'内容批次')}</strong><p>${esc(p.date||p.createdAt||'')} · ${esc((p.battlefields||[]).join('、'))}</p>${creationIntentLabel(p.origin)?`<p class="meta">创作用途：${esc(creationIntentLabel(p.origin))}</p>`:''}</div>${button('open-pack','查看与制作',p.id)}</article>`).join('')||'<p class="cm-library-empty">暂无作品。</p>'}<p role="status">共 ${packPage.total} 个批次 · 第 ${packPage.page+1} / ${packPage.pages} 页</p><div class="acts">${packPage.page>0?button('content-pack-page','上一页',String(packPage.page-1)):''}${packPage.page+1<packPage.pages?button('content-pack-page','下一页',String(packPage.page+1)):''}</div></section>
+    ${tabPanel('library',`<section class="cm-panel cm-content-library" id="content-library" tabindex="-1"><h2>内容库</h2>${packPage.items.map(p=>`<article class="cm-row"><div><strong>${esc(p.title||'内容批次')}</strong><p>${esc(p.date||p.createdAt||'')} · ${esc((p.battlefields||[]).join('、'))}</p>${creationIntentLabel(p.origin)?`<p class="meta">创作用途：${esc(creationIntentLabel(p.origin))}</p>`:''}</div>${button('open-pack','查看与制作',p.id)}</article>`).join('')||'<p class="cm-library-empty">暂无作品。</p>'}${packPage.pages>1?`<p role="status">共 ${packPage.total} 个批次 · 第 ${packPage.page+1} / ${packPage.pages} 页</p>`:''}<div class="acts">${packPage.page>0?button('content-pack-page','上一页',String(packPage.page-1)):''}${packPage.page+1<packPage.pages?button('content-pack-page','下一页',String(packPage.page+1)):''}</div></section>
 <details class="cm-panel" id="content-production" tabindex="-1" data-cm-detail="${esc(`${businessId}:production-create`)}"><summary>新建脚本或直播场次 / 公众号长文</summary>${form('production-create',`${field('title','主题（公众号最多64字，其他平台最多20字）','',true,'text',64)}${select('platform','平台',['小红书','抖音','视频号','公众号'])}${submit('新建并打开')}`)}</details>
 ${panel('quick-cover','从封面文字开始',form('quick-cover',`${field('coverLine','封面文字（最多28字）','',true,'text',56)}${select('platform','平台',['小红书','抖音','视频号','公众号'])}<p class="meta">新建未发布的制作稿，封面文字完整保留。</p>${submit('新建封面')}`))}
 ${wechatArticlesView(businessId,rows('works'))}
@@ -217,11 +222,15 @@ function ownAccountReview(c){
   const firstAction=!accounts.length?['owned-account','登记第一个发布账号']:!allPublished.length?['owned-import','登记第一篇作品']:['owned-csv','导入作品效果'];
   const periodFilter=`<label>发布目标<select data-review-goal>${opts([['','全部目标'],...Object.entries(GROWTH_GOALS).map(([key,g])=>[key,g.label])],focus)}</select></label><div class="acts" role="group" aria-label="按统计结束日期筛选">${[['all','全部'],[7,'近 7 天'],[30,'近 30 天'],[90,'近 90 天']].map(([value,label])=>`<button type="button" class="btn ${value===reviewWindow?'':'ghost'}" data-cm="review-window" data-id="${value}" aria-pressed="${value===reviewWindow}">${label}</button>`).join('')}</div>`;
   const compare=visibleComparisons.length?visibleComparisons.map(memoryCard).join(''):comparisons.length?'<p>所选时间内没有符合条件的对照；可查看全部记录。</p>' : focus?'<p>请为同一账号的两篇作品登记「'+esc(GROWTH_GOALS[focus].label)+'」目标的同窗口数据，或选择全部目标。</p>':'<p>同一账号有两篇作品登记相同统计窗口的效果后，可在这里对照。</p>';
+  const setup=!accounts.length&&!rows('leads').some(isRealEvidence);
+  const reviewHeader=`<div class="review-heading"><h2>作品复盘</h2>${button('review-open-form',firstAction[1],firstAction[0],setup)}</div>`;
   return `<section class="cm-panel" id="content-review" tabindex="-1" aria-label="账号复盘">
-    <div class="review-heading"><h2>来源与转化</h2>${button('review-open-form',firstAction[1],firstAction[0],true)}</div>
-    ${hub.report(data(),c)}<div class="acts"><button type="button" class="btn ghost" data-acq-page="acquisition">按批次查看效率</button>${button('go-ledger','历史跟进台账')}</div>
-    <h3>发布效果 · 同账号、同窗口对照</h3>${allComparisons.length||focus?periodFilter:''}
-    <p class="meta" role="status">${visibleComparisons.length?'按已录入的统计结束日期筛选 · '+visibleComparisons.length+' 组对照':''}</p>${compare}
+    ${setup?reviewHeader:''}
+    ${hub.report(data(),c)}
+    ${setup?'':reviewHeader}
+    <div class="acts"><button type="button" class="btn ghost" data-acq-page="acquisition">按批次查看效率</button>${button('go-ledger','历史跟进台账')}</div>
+    ${allComparisons.length||focus?periodFilter:''}
+    <p class="meta" role="status">${visibleComparisons.length?'按已录入的统计结束日期筛选 · '+visibleComparisons.length+' 组对照':''}</p>${allComparisons.length||focus?compare:''}
     ${panel('owned-account','登记发布账号',form('review-account',`${select('platform','平台',['小红书','抖音','视频号','公众号','TikTok'])}${field('name','账号名称','',true,'text',200)}${submit('登记账号')}`))}${accountAudiencePanel(c,accounts)}${officialCandidates}${panel('owned-import','登记自己已发布的作品',importForm)}${workImportPanel(c,'owned',accounts)}${csvImport}${csvResult}${orderReviewPanel(c,qualificationUI)}${officialHistory}${panel('account-review-memories','已采用的账号复盘记忆',memories||'<p>尚无已采用的账号复盘记忆。</p>')}${cards||'<p>暂无手工登记的自有作品。</p>'}${button('owned-review-export','导出自有作品与效果记录')}</section>`;
 }
 function calendarMonthView(items,todayKey,weekDays) {
@@ -310,9 +319,9 @@ function resultCards(r){
  return `<section class="cm-panel"><h2>当前业务结果</h2>${firstResults(customer())}<div class="cm-result-grid">${[['已保存作品',r.works],['待核实需求',r.pending],['去重联系人',r.contacts],['当前有效联系人',r.qualified],['有发送记录的人',r.contacted],['有来信记录的人',r.replied],['登记成交的购买需求',r.wonNeeds],['登记成交人数',r.wonContacts]].map(([label,n])=>`<article><strong>${n}</strong><p>${label}</p></article>`).join('')}</div><p class="meta">仅当前业务累计记录；复制不算发送，成交由人工登记。曝光、收入及退款未核实，不记为零。不同阶段不相加，不据此推断转化率。</p><p class="meta">人工记录的咨询类型：购买 ${r.intents.buy.contacts} 人（标记成交 ${r.intents.buy.completed}） · 商务合作 ${r.intents.ad.contacts} 人（标记签约 ${r.intents.ad.completed}） · 私域承接 ${r.intents.divert.contacts} 人（标记转入 ${r.intents.divert.completed}） · 售后服务 ${r.intents.service.contacts} 人（已办结 ${r.intents.service.completed}）。同一联系人可能有多类，不相加；这些事项不自动计入上方购买成交。</p><details class="cm-support"><summary>按等级查看去重联系人</summary><div class="acts">${Object.entries(r.grades).filter(([,n])=>n>0).map(([code,n])=>button('grade-contacts',LEVEL[code]+' · '+n+' 人',code)).join('')||'暂无联系人'}</div></details>${closingGradesView(r.closedGrades)}${button('legacy','查看发布与来源记录')}</section>`;
 }
 function followupQueue(actions){
- const result=actionPage(actions,followupPages.get(businessId)||0);
+ const result=actionPage(actions,followupPages.get(businessId)||0,5);
  followupPages.set(businessId,result.page);
- return `<section class="cm-panel" aria-label="今天值得处理"><h2>今天值得处理</h2>${result.items.map(a=>`<article class="cm-row"><div><span class="cm-tag">${esc(a.label)}${['A','B','C'].includes(a.grade)&&a.label!=='A 级待排期'?' · '+LEVEL[a.grade]:''}</span><strong>${esc(a.title)}</strong><p>${esc(a.note)}</p></div>${button(a.action,a.action==='open-need'?'继续跟进':'处理',a.id)}</article>`).join('')||'<p>暂无待处理事项。</p>'}${result.total?`<p role="status">共 ${result.total} 项 · 第 ${result.page+1} / ${result.pages} 页</p><div class="acts">${result.page>0?button('followup-page','上一页',String(result.page-1)):''}${result.page+1<result.pages?button('followup-page','下一页',String(result.page+1)):''}</div>`:''}</section>`;
+ return `<section class="cm-panel" aria-label="今天值得处理"><h2>今天值得处理</h2>${result.items.map(a=>`<article class="cm-row"><div><span class="cm-tag">${esc(a.label)}${['A','B','C'].includes(a.grade)&&a.label!=='A 级待排期'?' · '+LEVEL[a.grade]:''}</span><strong>${esc(a.title)}</strong>${a.label==='待回复'?'':`<p>${esc(a.note)}</p>`}</div>${button(a.action,a.messageId?'查看来信':a.action==='open-need'?'继续跟进':'处理',a.id,false,a.messageId)}</article>`).join('')||'<p>暂无待处理事项。</p>'}${result.pages>1?`<p role="status">共 ${result.total} 项 · 第 ${result.page+1} / ${result.pages} 页</p><div class="acts">${result.page>0?button('followup-page','上一页',String(result.page-1)):''}${result.page+1<result.pages?button('followup-page','下一页',String(result.page+1)):''}</div>`:''}</section>`;
 }
 
 function products(){
@@ -474,11 +483,29 @@ function selectContact(id){
   contactId=id;
   contactPages.set(businessId,Math.floor(index/contactsPerPage));
 }
+function focusCustomer(messageId){
+  const person=document.querySelector('#cm-conversations .hub-person');
+  const target=messageId&&person?.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`)||person;
+  if(!target)return;
+  target.focus({preventScroll:true});
+  if(target.getBoundingClientRect().top>innerHeight*.42||target.getBoundingClientRect().top<70)
+    target.scrollIntoView({block:'start'});
+}
 function conversations(){
   const {contacts,policy}=qualificationDirectory(data(),businessId),filters=contactFilters.get(businessId)||{};
+  const incoming=hub.pendingReplies(contacts);
+  const badge=document.getElementById('hub-reply-count');
+  if(badge){
+    badge.textContent=incoming.length||'';
+    badge.hidden=!incoming.length;
+    badge.parentElement.setAttribute('aria-description',incoming.length?incoming.length+' 条待回复':'暂无待回复');
+  }
   const contactSearch=contactSearches.get(businessId)||'',contactMatches=matchingContacts(contacts,contactSearch,filters);
   const contactPage=actionPage(contactMatches,contactPages.get(businessId)||0,contactsPerPage);
-  if(!contactMatches.some(l=>l.id===contactId))contactId=contactPage.items[0]?.id||'';
+  if(!contactMatches.some(l=>l.id===contactId)){
+    const first=incoming.find(item=>contactPage.items.includes(item.lead));
+    contactId=first?.lead.id||contactPage.items[0]?.id||'';
+  }
   const contact=contacts.get(contactId),l=contact?.lead,ops=(contact?.scopes||[]).map(s=>s.opportunity).filter(Boolean);
   if(!ops.some(o=>o.id===opId))opId=(filters.grade==='review'?contact?.scopes.find(s=>s.review)?.scopeId:'')||contact?.summary.scopeId||'';
   const scope=contact?.scopes.find(s=>s.scopeId===opId),op=scope?.opportunity;
@@ -490,14 +517,23 @@ function conversations(){
   const accounts=rows('accounts').filter(a=>a.platform===l?.platform),agents=rows('agents').filter(a=>a.status==='enabled'&&a.versions.at(-1).config.duties.includes('接待'));
   const messages=(l?.messages||[]).filter(m=>m.opportunityId===opId);
   const manualContact=panel('manual-contact','手工添加联系人',form('manual-contact',`${field('authorName','联系人名称','',true,'text',100)}${select('platform','来源平台',['小红书','抖音','视频号','公众号','TikTok','B站','知乎','其他'])}${field('authorId','平台用户 ID（选填）','',false,'text',200)}${area('note','情况备注（选填）','',false,2000)}<p class="meta">仅创建待核实联系人；不会生成咨询、需求或已联系记录。昵称相同不会自动合并，填写平台 ID 时会检查重复。</p>${submit('保存联系人')}`));
-  const contactList=`${gradeControls}<label>搜索联系人<input type="search" data-contact-search value="${esc(contactSearchDrafts.get(businessId)??contactSearch)}" placeholder="名称、平台、负责人或用户 ID"></label><div class="acts">${button('filter-contacts','搜索联系人')}${contactSearch?button('clear-contacts','清除搜索'):''}</div><p class="meta" role="status">${contactPage.total} 位联系人${contactSearch?'符合搜索条件':''}${contactPage.total?` · 第 ${contactPage.page+1} / ${contactPage.pages} 页`:''}</p>${l&&!contactPage.items.some(row=>row.id===l.id)?`<p class="meta">当前查看：${esc(l.authorName)} · ${esc(l.platform)}</p>`:''}${contactPage.items.map(l=>`<button type="button" class="cm-list-item ${l.id===contactId?'selected':''}" data-cm="open-contact" data-id="${esc(l.id)}" ${l.id===contactId?'aria-current="true"':''}><strong>${esc(l.authorName)}</strong><small>${esc(l.platform)} · ${esc(gradeLabel(contacts.get(l.id).summary))}${(l.intentTracks||[]).length?' · '+esc(l.intentTracks.map(t=>leadIntentEventLabel(t.kind,t.status)).join(' / ')):''}</small></button>`).join('')||`<p>${contacts.size?'没有匹配联系人，请调整搜索。':'先核实评论里的需求，或登记真实咨询。'}</p>`}${contactPage.pages>1?`<nav class="cm-gallery-controls" aria-label="联系人分页">${contactPage.page>0?button('contact-page','上一页联系人',String(contactPage.page-1)):''}${contactPage.page+1<contactPage.pages?button('contact-page','下一页联系人',String(contactPage.page+1)):''}</nav>`:''}`;
-  return heading('客户跟进','')+hub.inbox(contacts)+contactPanel()+`<div class="acts">${button('new-inquiry','登记收到的咨询','',!contacts.size)}${button('go-prospecting','去发现需求')}<button type="button" class="btn ghost" data-acq-page="inbox">同步平台私信</button></div>${manualContact}${qualificationSettings(policy,qualificationUI)}<details class="cm-support"><summary>账号与历史会话</summary><div class="acts">${button('go-connections','连接平台账号')}${button('old-leads','未关联需求的历史会话')}</div></details><div class="cm-conversations"><aside class="cm-panel"><h2>联系人</h2>${contactList}</aside><section class="cm-panel">${l?`<h2>${esc(l.authorName)}</h2>${hub.contact(l,contacts)}${intentTrackPanel(l)}${duplicateContacts(l)}${panel(`block-${l.id}`,contact.blocked?'恢复联系':'禁止联系',form(contact.blocked?'unblock':'block',`${area('note','对方意愿或操作依据','',true)}<p class="meta">${contact.blocked?'恢复后可重新安排跟进。':'停止此联系人的营销跟进，并取消尚未发送的草稿。'}</p>${submit(contact.blocked?'记录恢复依据':'停止联系')}`,l.id))}${!contact.blocked?button('browser-contact','打开平台联系',l.id):''}<div class="cm-op-tabs">${needTabs}</div>${qualificationView(l,scope,policy,qualificationUI)}${ops.length&&l.qualification?panel(`grade-before-needs-${l.id}`,'建立购买需求前的分级',qualificationHistory(l,'',qualificationUI)):''}${panel(`new-op-${l.id}`,'新增一次购买需求',opportunityForm(l,null))}${op?`<h3>${esc(op.title)} <span class="cm-tag">${esc(op.stage)}</span></h3><p>${esc(op.productIds?.length?scopeNames(op):'产品待确认')} · ${op.skuIds?.length?op.skuIds.map(id=>esc(rows('skus').find(s=>s.id===id)?.name||'历史规格')).join('、'):'规格未确定'}</p><p>${op.amount==null?'成交金额未记录':`人工记录成交金额：${esc(op.amount)} 元`}</p><p>${esc(op.nextStep||'下一步尚未记录')}</p>${panel(`op-${op.id}`,'更新阶段、产品与下一步',opportunityForm(l,op))}${(op.signalIds||[]).map(id=>rows('signals').find(s=>s.id===id)).filter(Boolean).map(s=>`<blockquote class="cm-evidence">${esc(s.text)}${s.publicationAttribution?`<p class="meta">已人工关联作品：${esc(s.publicationAttribution.publicationTitle || '已发布作品')} · ${esc(s.publicationAttribution.note)}</p>`:''}<div>${anchor(s.url,'原始需求')}${s.workId?button('open-source','查看视频上下文',s.workId):''}</div>${s.status==='confirmed'?demandTopicEditor(l,'signal',s.id):''}</blockquote>`).join('')}
+  const contactList=`${gradeControls}<label><span class="hub-sr">搜索联系人</span><input type="search" data-contact-search value="${esc(contactSearchDrafts.get(businessId)??contactSearch)}" placeholder="名称、平台、负责人或用户 ID"></label><div class="acts">${button('filter-contacts','搜索联系人')}${contactSearch?button('clear-contacts','清除搜索'):''}</div><p class="meta" role="status">${contactPage.total} 位联系人${contactSearch?'符合搜索条件':''}${contactPage.total?` · 第 ${contactPage.page+1} / ${contactPage.pages} 页`:''}</p>${l&&!contactPage.items.some(row=>row.id===l.id)?`<p class="meta">当前查看：${esc(l.authorName)} · ${esc(l.platform)}</p>`:''}${contactPage.items.map(l=>`<button type="button" class="cm-list-item ${l.id===contactId?'selected':''}" data-cm="open-contact" data-id="${esc(l.id)}" ${l.id===contactId?'aria-current="true"':''}><strong>${esc(l.authorName)}</strong><small>${esc(l.platform)} · ${esc(gradeLabel(contacts.get(l.id).summary))}${(l.intentTracks||[]).length?' · '+esc(l.intentTracks.map(t=>leadIntentEventLabel(t.kind,t.status)).join(' / ')):''}</small></button>`).join('')||`<p>${contacts.size?'没有匹配联系人，请调整搜索。':'先核实评论里的需求，或登记真实咨询。'}</p>`}${contactPage.pages>1?`<nav class="cm-gallery-controls" aria-label="联系人分页">${contactPage.page>0?button('contact-page','上一页联系人',String(contactPage.page-1)):''}${contactPage.page+1<contactPage.pages?button('contact-page','下一页联系人',String(contactPage.page+1)):''}</nav>`:''}`;
+  const toolbar=`<div class="acts hub-actions">
+    ${contacts.size?button('hub-directory','联系人 · '+contacts.size):button('go-prospecting','去找需求')}
+    ${button('new-inquiry','登记收到的咨询','',!contacts.size)}
+    <button type="button" class="btn ghost" data-acq-page="inbox">同步平台私信</button>
+  </div>`;
+  return heading('客户','')+toolbar+contactPanel()+`<div class="cm-conversations">
+  ${hub.inbox(incoming,l?.id)}
+  <aside class="cm-panel" tabindex="-1" id="hub-directory"><h2>联系人</h2>${contactList}</aside>
+  <section class="cm-panel hub-person" tabindex="-1">${l?`<h2>${esc(l.authorName)}</h2>${hub.contact(l,contacts)}${intentTrackPanel(l)}${duplicateContacts(l)}${panel(`block-${l.id}`,contact.blocked?'恢复联系':'禁止联系',form(contact.blocked?'unblock':'block',`${area('note','对方意愿或操作依据','',true)}<p class="meta">${contact.blocked?'恢复后可重新安排跟进。':'停止此联系人的营销跟进，并取消尚未发送的草稿。'}</p>${submit(contact.blocked?'记录恢复依据':'停止联系')}`,l.id))}${!contact.blocked&&l.platform!=='其他'?button('browser-contact','打开平台联系',l.id):''}<div class="cm-op-tabs">${needTabs}</div>${qualificationView(l,scope,policy,qualificationUI)}${ops.length&&l.qualification?panel(`grade-before-needs-${l.id}`,'建立购买需求前的分级',qualificationHistory(l,'',qualificationUI)):''}${panel(`new-op-${l.id}`,'新增一次购买需求',opportunityForm(l,null))}${op?`<h3>${esc(op.title)} <span class="cm-tag">${esc(op.stage)}</span></h3><p>${esc(op.productIds?.length?scopeNames(op):'产品待确认')} · ${op.skuIds?.length?op.skuIds.map(id=>esc(rows('skus').find(s=>s.id===id)?.name||'历史规格')).join('、'):'规格未确定'}</p><p>${op.amount==null?'成交金额未记录':`人工记录成交金额：${esc(op.amount)} 元`}</p><p>${esc(op.nextStep||'下一步尚未记录')}</p>${panel(`op-${op.id}`,'更新阶段、产品与下一步',opportunityForm(l,op))}${(op.signalIds||[]).map(id=>rows('signals').find(s=>s.id===id)).filter(Boolean).map(s=>`<blockquote class="cm-evidence">${esc(s.text)}${s.publicationAttribution?`<p class="meta">已人工关联作品：${esc(s.publicationAttribution.publicationTitle || '已发布作品')} · ${esc(s.publicationAttribution.note)}</p>`:''}<div>${anchor(s.url,'原始需求')}${s.workId?button('open-source','查看视频上下文',s.workId):''}</div>${s.status==='confirmed'?demandTopicEditor(l,'signal',s.id):''}</blockquote>`).join('')}
 <div class="cm-messages">${messages.map(m=>`<article class="cm-message ${m.direction==='outbound'?'outbound':''}"><header>${m.direction==='inbound'?'收到咨询':m.status==='sent_platform'?'已发送 · 平台回读':m.status==='sent_manual'?'已发送 · 人工登记':m.status==='cancelled'?'已取消':'待审阅草稿'} · ${esc(m.channel)} <small>${stamp(m.createdAt)}</small></header><p class="cm-quote">${esc(m.text)}</p>${salesPlanView(m.salesPlan,m.method)}${m.direction==='inbound'?demandTopicEditor(l,'message',m.id):''}${inquirySource(m)}${liveSourceEditor(l,m)}${m.liveSourceHistory?.length?`<details><summary>来源更正记录（${m.liveSourceHistory.length}）</summary>${m.liveSourceHistory.map(h=>`<p>${stamp(h.at)} · ${esc(h.before?.title||'来源未知')} → ${esc(h.after?.title||'来源未知')} · ${esc(h.note)}</p>`).join('')}</details>`:''}${m.stale?`<p class="cm-notice">${esc(m.staleReason)}</p>`:''}${m.direction==='outbound'&&['draft','copied'].includes(m.status)?`<p class="meta">发送账号：${esc(accounts.find(a=>a.id===m.accountId)?.name||'历史账号')} · 接收对象：${esc(m.recipient)}</p><div class="acts">${!m.stale&&!contact.blocked?button('copy-message','复制草稿',m.id)+button('execution-messages','在平台实际发送')+button('browser-message','打开平台联系',m.id):''}</div>${panel(`sent-${m.id}`,'登记实际发送',form('sent',`${field('sentAt','实际发送时间','',true,'datetime-local')}${area('note','平台发送凭证或核对依据','',true)}<label class="cm-check"><input type="checkbox" name="confirmed" required>我已在平台实际发送上述内容</label>${submit('登记已发送')}`,m.id))}`:''}</article>`).join('')||'<p>这个购买需求还没有会话记录。</p>'}</div>
 ${contact.blocked?'<p class="cm-notice">对方已拒绝联系，不能生成或复制联系草稿。</p>':`<section class="cm-agent-box"><h3>销售沟通</h3><p>草稿需审阅后复制到官方平台发送。</p><div class="acts">${button('execution-messages','人工发送说明')}</div>${['已成交','已结束'].includes(op.stage)?'<p>本次需求已结束。可新增需求或手动回复。</p>':op.manualTakeover||l.manualTakeover?'<p>已人工接管，智能体不会继续起草。</p>':form('outreach',`${select('agentId','使用智能体',[['','请选择已启用接待职责的智能体'],...agents.map(a=>[a.id,a.versions.at(-1).config.name])])}${select('accountId','发送账号',[['','请选择'],...accounts.map(a=>[a.id,a.name])])}${select('channel','联系渠道',['评论','私信'])}${select('signalId','公开回复的原评论',[['','私信可不选'],...rows('signals').filter(s=>op.signalIds?.includes(s.id)).map(s=>[s.id,s.text.slice(0,60)])])}${submit('结合上下文起草')}`,op.id)}${l.manualTakeover?panel(`resume-contact-${l.id}`,'恢复该联系人的智能体建议',form('resume-contact',`${area('note','恢复依据','',true)}${submit('恢复建议')}`,l.id)):panel(`control-${op.id}`,op.manualTakeover?'恢复建议':'人工接管',form(op.manualTakeover?'resume':'handoff',`${area('note','操作原因','',true)}${submit(op.manualTakeover?'恢复智能体建议':'接管本次需求')}`,op.id))}</section>`}
 ${panel(`inbound-${op.id}`,'登记收到的新消息',form('inquiry',`${select('accountId','接收账号',[['','请选择'],...accounts.map(a=>[a.id,a.name])])}${select('channel','渠道',['评论','私信'])}${area('text','消息原文','',true,6000)}${field('messageId','平台消息 ID（选填）')}${field('receivedAt','实际收到时间','',true,'datetime-local')}${field('evidence','来源或核对依据','',true)}${submit('保存消息')}`,op.id))}
 ${panel(`manual-${op.id}`,'写回复或生成建议',form('manual-draft',`${!contact.blocked?button('suggest-manual','帮我起草回复',op.id):''}${select('accountId','发送账号',[['','请选择'],...accounts.map(a=>[a.id,a.name])])}${select('channel','渠道',['评论','私信'])}${field('recipient','接收对象或原评论链接','',true)}${area('text','回复正文','',true)}${submit('保存人工草稿')}`,op.id))}
 ${rows('outreachRuns').filter(r=>r.opportunityId===op.id).slice(-4).reverse().map(r=>`<p class="cm-run">智能体 v${r.version} · ${esc({running:'正在起草',completed:'已生成草稿',limited:'模型未配置，已提供澄清模板',failed:'失败',interrupted:'已中断'}[r.status]||r.status)} · ${esc(r.error||r.basis||'')} </p>`).join('')}
-${panel(`events-${op.id}`,'跟进历史',(op.events||[]).map(e=>`<p>${stamp(e.at)} · ${esc(e.stage||e.type)} · ${esc(e.note)}${e.amount===undefined?'':e.amount===null?' · 金额未记录':` · 金额 ${esc(e.amount)} 元`}</p>`).join(''))}`:contactFollowup(l)+button('old-leads','查看咨询并回复','',true)}`:contacts.size?empty('没有匹配的联系人','调整等级、咨询类型或搜索条件。'):empty('还没有联系人','已经有人咨询？点击上方“登记收到的咨询”。还没有客户？从内容获客或主动获客开始。')}</section></div>`;
+${panel(`events-${op.id}`,'跟进历史',(op.events||[]).map(e=>`<p>${stamp(e.at)} · ${esc(e.stage||e.type)} · ${esc(e.note)}${e.amount===undefined?'':e.amount===null?' · 金额未记录':` · 金额 ${esc(e.amount)} 元`}</p>`).join(''))}`:contactFollowup(l)+(l.messages?.some(m=>!m.intake&&m.channel!=='表单')?button('old-leads','查看咨询并回复','',true):'')}`:contacts.size?empty('没有匹配的联系人','调整等级、咨询类型或搜索条件。'):empty('还没有客户','核实需求或收到咨询后，客户会出现在这里。')}</section></div>
+  <div class="hub-settings">${manualContact}${qualificationSettings(policy,qualificationUI)}<details class="cm-support"><summary>账号与历史会话</summary><div class="acts">${button('go-connections','连接平台账号')}${button('old-leads','未关联需求的历史会话')}</div></details></div>`;
 }
 function creationQuestion(c) {
   const choices=(c.problemObservation?.problems||[]).filter(p=>p.current&&p.status==='ready'&&p.review&&p.answerEvidence?.length)
@@ -833,13 +869,34 @@ export function installCommerceUI(context){
     }catch(error){f.querySelector('.cm-error').textContent=error instanceof SyntaxError?'JSON 格式不正确，请核对后重试':error.message;}
     finally{busy--;delete f.dataset.busy;if(btn){btn.disabled=false;btn.textContent=label;}}
     if(!f.isConnected){renderCommerceUI();ctx.render();if(action==='outreach')refresh();}
-    if(!f.isConnected&&action==='hub-verify'&&businessId===cId)ctx.nav('conversations');
+    if(!f.isConnected&&action==='hub-intake'&&businessId===cId){
+      const item=document.querySelector('#cm-content-home .hub-intakes .hub-item');
+      item?.querySelector('[data-cm=hub-copy]')?.focus({preventScroll:true});item?.scrollIntoView({block:'center'});
+    }
+    if(!f.isConnected&&action==='hub-verify'&&businessId===cId){ctx.nav('conversations');focusCustomer();}
     if(createNow)await writeSavedTopic(cId,value);
   });
   document.body.addEventListener('click',async e=>{
     const b=e.target.closest('[data-cm]');if(!b||b.disabled)return;stash();const act=b.dataset.cm,id=b.dataset.id;
     if(act.startsWith('hub-')){
       try{
+        if(act==='hub-intakes'){
+          if(contentWorkspaceTab()!=='library')document.getElementById('content-tab-library')?.click();
+          const area=document.querySelector('#cm-content-home .hub-intakes');
+          const create=area.querySelector('[data-cm-form="hub-intake"]').closest('details');
+          if(!area.querySelector('.hub-item'))create.open=true;
+          create.querySelector('summary').focus({preventScroll:true});area.scrollIntoView({block:'start'});return;
+        }
+        if(act==='hub-directory'){
+          const directory=document.getElementById('hub-directory');
+          directory.scrollIntoView({block:'start'});directory.querySelector('[data-contact-search]')?.focus({preventScroll:true});return;
+        }
+        if(act==='hub-copy-contact'){
+          const selected=qualificationDirectory(data(),businessId).contacts.get(contactId);
+          const value=selected?.lead.messages?.find(m=>m.id===id)?.intake?.contact;
+          if(!value||selected.blocked)throw new Error('请重新核对咨询授权');
+          await navigator.clipboard.writeText(value);ctx.toast('已复制，仅用于回复本次咨询');return;
+        }
         if(act==='hub-template'){
           const content='\uFEFF事件编号,称呼,联系方式,咨询原文,咨询时间,已授权,渠道用户ID,希望预约时间\r\n';
           const link=document.createElement('a');
@@ -852,6 +909,8 @@ export function installCommerceUI(context){
           await api('intake',{customerId:businessId,disable:id});hub.secrets.delete(id);
         }
         hub.click(act,id,businessId);renderCommerceUI();
+        if(['hub-days','hub-metric','hub-tab'].includes(act))document.querySelector(`[data-cm="${act}"][data-id="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
+        if(act==='hub-page')document.querySelector('.hub-work')?.scrollIntoView({block:'start'});
       }catch(error){ctx.toast(error.message);}
       return;
     }
@@ -997,10 +1056,24 @@ export function installCommerceUI(context){
     if(act==='comment-insights'){if(canLeaveAcquisition())ctx.openLegacy(businessId,'insights');return;}
     if(act==='import-needs'){if(canLeaveAcquisition())ctx.openLegacy(businessId,'import');return;}
     if(act==='raw-signal'){if(canLeaveAcquisition())ctx.openLegacy(businessId,'pending',id);return;}
+    if(act==='creation-options'){
+      setContentWorkspaceTab('library');
+      ctx.nav('content-home');
+      const options=document.querySelector('#cm-content-home .hub-tools');
+      options.open=true;
+      options.querySelector('[data-cm="content-feed"]').focus({preventScroll:true});
+      options.querySelector('.studio-creation-entries').scrollIntoView({block:'center'});
+      return;
+    }
     if(act==='pending-needs'){
       hub.click('hub-tab','ready',businessId);ctx.nav('prospecting');
       const card=[...document.querySelectorAll('[data-candidate]')].find(el=>el.dataset.candidate===id);
-      if(card){card.querySelector('details').open=true;card.scrollIntoView({block:'center'});}return;
+      if(card){
+        const verify=card.querySelector('[data-cm-form="hub-verify"]')?.closest('details');
+        if(verify){verify.open=true;verify.querySelector('summary').focus({preventScroll:true});}
+        card.scrollIntoView({block:'start'});
+      }
+      return;
     }
     if(act==='public-search'){if(canLeaveAcquisition())ctx.openLegacy(businessId,'search');return;}
     if(act.startsWith('go-')){if(act==='go-content-home')setContentWorkspaceTab('library');ctx.nav(act.slice(3));}
@@ -1038,10 +1111,10 @@ export function installCommerceUI(context){
     else if(act==='open-graded-contact'){businessId=b.dataset.business;ctx.setBusiness?.(businessId);selectContact(id);opId='';ctx.nav('conversations');}
     else if(act==='open-contact'||act==='open-contact-history'){
       selectContact(id);opId='';ctx.nav('conversations');
-      requestAnimationFrame(()=>document.querySelector('#cm-conversations .cm-conversations section h2')?.scrollIntoView({block:'start'}));
+      focusCustomer(b.dataset.message);return;
     }
     else if(act==='select-op')opId=id;
-    else if(act==='open-need'){const o=rows('opportunities').find(o=>o.id===id);if(o){opId=o.id;selectContact(o.leadId);ctx.nav('conversations');}}
+    else if(act==='open-need'){const o=rows('opportunities').find(o=>o.id===id);if(o){opId=o.id;selectContact(o.leadId);ctx.nav('conversations');focusCustomer(b.dataset.message);return;}}
     else if(act==='open-live'){
       const target=liveSources(customer()).find(item=>item.id===id);
       if(!target){ctx.toast('直播场次已变化，请刷新后重试');return;}

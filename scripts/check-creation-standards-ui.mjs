@@ -23,7 +23,7 @@ try{
   const workspace=async()=>{const r=await context.request.get(origin+'/api/acquisition');return (await r.json()).workspace;};
   await post('/api/login',{email:'66445039@qq.com',password:'isolated-review-password'});
   await post('/api/acquisition/account',{customerId:'c1',platform:'小红书',name:'验收账号'});
-  const openStandards=async()=>{await page.locator('[data-nav=content-home]').click();await page.locator('[data-cm=creation-standards]').click();await page.locator('[data-standard-editor]').waitFor();assert.ok((await page.locator('[data-creation-standards]').boundingBox()).width>900,'Standards use the full desktop workspace');};
+  const openStandards=async()=>{await page.locator('[data-nav=content-home]').click();if(!await page.locator('[data-cm=creation-standards]').isVisible())await page.locator('.hub-tools > summary').click();await page.locator('[data-cm=creation-standards]').click();await page.locator('[data-standard-editor]').waitFor();assert.ok((await page.locator('[data-creation-standards]').boundingBox()).width>900,'Standards use the full desktop workspace');};
   await page.goto(origin,{waitUntil:'domcontentloaded'});await page.locator('#cm-workbench h1').waitFor();await openStandards();
   const section=page.locator('[data-creation-standards]');
   const add=async(title,rule,mode,severity)=>{await section.locator('[data-growth-action=standard-rule-add]').click();const row=section.locator('[data-standard-rule]').last();await row.locator('[data-rule-field=title]').fill(title);await row.locator('[data-rule-field=rule]').fill(rule);await row.locator('[data-rule-field=mode]').selectOption(mode);await row.locator('[data-rule-field=severity]').selectOption(severity);};

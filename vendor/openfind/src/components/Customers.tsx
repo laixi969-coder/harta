@@ -724,53 +724,58 @@ export function Leads() {
     setMemo(l.memo);
     setOutreach(l.outreach);
   }
+  const savedCount = embedded && contactsLoaded ? data.leads.filter(contactFor).length : null;
+  const filters = embedded
+    ? [['all', `全部 ${data.leads.length}`],
+       ['unreviewed', `未入库 ${savedCount === null ? '—' : data.leads.length - savedCount}`],
+       ['saved', `已入库 ${savedCount ?? '—'}`]]
+    : [['all', '全部客户'], ...Object.entries(labels)];
+  const exportLeads = (
+    <a
+      className="btn"
+      href={exportUrl('leads', 'csv')}
+      onClick={(e) => {
+        e.preventDefault();
+        void downloadExport(
+          'leads',
+          'csv',
+          leads.map((l) => l.id),
+        ).catch((e) => notify(e.message, true));
+      }}
+    >
+      <Download size={15} />
+      导出筛选结果
+    </a>
+  );
+  const metrics = (
+    <SalesMetrics
+      revision={salesRevision}
+      onOpen={(id) => {
+        const lead = data.leads.find((l) => l.id === id);
+        if (lead) open(lead);
+      }}
+    />
+  );
   return (
     <>
-      <PageHeading
-        title={embedded ? "核实线索" : "线索管理"}
-        action={
-          <a
-            className="btn"
-            href={exportUrl('leads', 'csv')}
-            onClick={(e) => {
-              e.preventDefault();
-              void downloadExport(
-                'leads',
-                'csv',
-                leads.map((l) => l.id),
-              ).catch((e) => notify(e.message, true));
-            }}
-          >
-            <Download size={15} />
-            导出筛选结果
-          </a>
-        }
-      />
-      <div className="lead-stats">
+      {!embedded && <PageHeading title="线索管理" action={exportLeads} />}
+      {!embedded && <div className="lead-stats">
         {[
           ['全部线索', data.leads.length],
-          ...(embedded ? [['未入库',contactsLoaded ? data.leads.filter(l=>!contactFor(l)).length : '—'],['已入库',contactsLoaded ? data.leads.filter(l=>contactFor(l)).length : '—']] : [['高意向客户', data.leads.filter((l) => l.score >= 50).length],['待跟进', data.leads.filter((l) => l.status === 'new').length],['需求已确认', data.leads.filter((l) => l.status === 'qualified').length]]),
+          ['高意向客户', data.leads.filter((l) => l.score >= 50).length],['待跟进', data.leads.filter((l) => l.status === 'new').length],['需求已确认', data.leads.filter((l) => l.status === 'qualified').length],
         ].map(([label, n]) => (
           <div key={label}>
             <span>{label}</span>
             <strong>{n}</strong>
           </div>
         ))}
-      </div>
-      <div className="modal-action-row">
-        <button className="btn" onClick={() => navigate('followup')}>
-          客户跟进
-        </button>
-      </div>
-      <SalesMetrics
-        revision={salesRevision}
-        onOpen={(id) => {
-          const lead = data.leads.find((l) => l.id === id);
-          if (lead) open(lead);
-        }}
-      />
-      <section className="panel results-box">
-        <div className="results-heading">
+      </div>}
+      {!embedded && <div className="modal-action-row">
+        <button className="btn" onClick={() => navigate('followup')}>客户跟进</button>
+      </div>}
+      {!embedded && metrics}
+      <section className={embedded ? 'panel results-box lead-review' : 'panel results-box'}>
+        {!embedded && <div className="results-heading">
           <div>
             <h2>
               我的线索<span>{data.leads.length}</span>
@@ -783,11 +788,12 @@ export function Leads() {
             <UserPlus size={14} />
             采集新客户
           </button>
-        </div>
+        </div>}
         <div className="results-toolbar">
           <div className="filter-tabs">
-            {(embedded ? [['all','全部线索'],['unreviewed','未入库'],['saved','已入库']] : [['all', '全部客户'], ...Object.entries(labels)]).map(([id, t]) => (
+            {filters.map(([id, t]) => (
               <button
+                aria-pressed={status === id}
                 key={id}
                 className={status === id ? 'active' : ''}
                 onClick={() => setStatus(id)}
@@ -797,7 +803,7 @@ export function Leads() {
             ))}
           </div>
           <label className="field-label">
-            平台
+            {!embedded && '平台'}
             <select
               aria-label="线索平台"
               value={platform}
@@ -818,15 +824,32 @@ export function Leads() {
             />
           </div>
         </div>
-        {leads.length ? (
+        {leads.length ? embedded ? (
+          <ul className="lead-inbox" aria-label={`筛选出 ${leads.length} 条线索`}>
+            {leads.map((lead) => (
+              <li key={lead.id} data-lead-id={lead.id}>
+                <button type="button" onClick={() => open(lead)}>
+                  <span className="lead-meta">
+                    <b>{lead.name}</b>
+                    {lead.platform === 'douyin' ? '抖音' : '小红书'}
+                    {lead.region && <span>{lead.region}</span>}
+                    <SourceTag source={lead.source} />
+                  </span>
+                  <span className="lead-quote">{lead.content || '查看原文'}</span>
+                  <span className="lead-state">{contactLabel(lead)} <ChevronRight size={15} aria-hidden="true" /></span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
           <div className="table-scroll">
             <table className="lead-table">
               <thead>
                 <tr>
                   <th>客户</th>
                   <th>需求与来源</th>
-                  <th>{embedded ? '评论初筛分' : '意向评分'}</th>
-                  <th>{embedded ? '核实状态' : '跟进状态'}</th>
+                  <th>意向评分</th>
+                  <th>跟进状态</th>
                   <th>操作</th>
                 </tr>
               </thead>
@@ -858,7 +881,7 @@ export function Leads() {
                       <small className="muted">{commentDate(l.commentCreatedAt, true)}</small>
                     </td>
                     <td>
-                      {embedded ? <span className="source-tag">{contactLabel(l)}</span> : <select
+                      <select
                         aria-label={`${l.name}跟进状态`}
                         value={l.status}
                         disabled={saving}
@@ -871,11 +894,11 @@ export function Leads() {
                             {t}
                           </option>
                         ))}
-                      </select>}
+                      </select>
                     </td>
                     <td>
                       <button className="text-btn" onClick={() => open(l)}>
-                        {embedded ? '查看需求' : '查看与跟进'}
+                        查看与跟进
                         <ChevronRight size={13} />
                       </button>
                     </td>
@@ -908,6 +931,7 @@ export function Leads() {
           />
         )}
       </section>
+      {embedded && <div className="lead-review-tools">{exportLeads}{metrics}</div>}
       {focused && (
         <Modal
           title={embedded ? '需求核实' : '客户跟进'}
@@ -927,7 +951,7 @@ export function Leads() {
                   <SourceTag source={focused.source} />
                 </p>
               </div>
-              <span className="score high">意向 {focused.score}</span>
+              <span className="score high">{embedded ? '评论初筛分' : '意向'} {focused.score}</span>
             </div>
             <blockquote>{focused.content}</blockquote>
             <WorkSource

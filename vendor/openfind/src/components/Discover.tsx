@@ -253,6 +253,15 @@ export function Discover() {
     ['筛选结果', '发现值得借鉴的内容'],
     ['开始行动', '创作内容 / 采集客户'],
   ];
+  const searchActions = (
+    <div className="modal-action-row search-actions">
+      <span className="platform-status">
+        {!embedded && <span className="xhs-icon">{platform === 'douyin' ? '抖音' : '小红书'}</span>}
+        <span className="status-mini">{data.settings.mode === 'demo' ? '演示模式' : '真实模式'}</span>
+      </span>
+      <button className="btn" onClick={() => navigate('acquisition')}>粘贴作品链接</button>
+    </div>
+  );
   return (
     <>
       {!embedded && <div className="acquisition-entry">
@@ -261,18 +270,7 @@ export function Discover() {
           打开一键获客 <ArrowRight size={14} />
         </button>
       </div>}
-      <PageHeading
-        title="发现作品"
-        action={
-          <div className="modal-action-row"><button className="btn" onClick={()=>navigate('acquisition')}>粘贴作品链接</button><span className="platform-status">
-            <span className="xhs-icon">{platform === 'douyin' ? '抖音' : '小红书'}</span>
-            {platform === 'douyin' ? '抖音' : '小红书'}
-            <span className="status-mini">
-              {data.settings.mode === 'demo' ? '演示模式' : '真实模式'}
-            </span>
-          </span></div>
-        }
-      />
+      {!embedded && <PageHeading title="发现作品" action={searchActions} />}
       <details className="agent-options" open={embedded ? undefined : true}><summary>任务助手</summary><section className="agent-panel">
         <div className="agent-label">
           <span className="sparkle-box">
@@ -352,6 +350,7 @@ export function Discover() {
           <div className="section-title">
             <SlidersHorizontal size={17} />
             <h2>搜索作品</h2>
+            {embedded && searchActions}
           </div>
           <form
             onSubmit={(e) => {

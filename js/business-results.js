@@ -2,7 +2,7 @@ import { reachableAt } from './contact-boundaries.js';
 import { opportunities as opportunityQueue } from './opportunity-queue.js';
 import { gradeDistribution, qualificationDirectory, effectiveContactDirectory, contactIdentity } from './lead-qualification.js';
 import { LEAD_INTENTS } from './lead-intent.js';
-import { unansweredMessages, leadNeedsReply } from './conversation-state.js';
+import { unansweredMessages, leadNeedsReply, messageTime } from './conversation-state.js';
 import { pendingPublicationReviews } from './publication-review.js';
 import { isRealEvidence } from './evidence-kind.js';
 // Current saved evidence, scoped to one business. Copies and scores never imply contact or revenue.
@@ -53,7 +53,7 @@ export function businessActions(acquisition = {}, customerId, now=Date.now(),pen
  const due=date=>Number.isFinite(Date.parse(date)) && Date.parse(date)<=now;
  for (const {lead,scopes,blocked} of contacts.values()) {
   if (blocked) continue;
-  const messages=(lead.messages||[]).filter(real), unanswered=unansweredMessages(messages);
+  const messages=(lead.messages||[]).filter(real), unanswered=unansweredMessages(messages).sort((a,b)=>messageTime(a)-messageTime(b));
   const title=lead.authorName||'客户';
   const replies=new Set();
   for(const incoming of unanswered){
@@ -63,7 +63,7 @@ export function businessActions(acquisition = {}, customerId, now=Date.now(),pen
    replies.add(id);
    const service=scope?.code==='service'||(!scope&&scopes.length===1&&scopes[0].code==='service');
    list.push({id,action:scope?'open-need':'open-contact-history',title:title+(scope?' · '+scope.opportunity.title:''),
-    note:service?'查看客户原话并处理服务事项':'查看客户原话并准备回复',label:'待回复',rank:0,time:0,grade:scope?.code||(!scopes[0].opportunity?scopes[0].code:'pending')});
+    note:service?'售后与人工服务':(incoming.text||'').slice(0,70),messageId:incoming.id,label:'待回复',rank:0,time:messageTime(incoming),grade:scope?.code||(!scopes[0].opportunity?scopes[0].code:'pending')});
   }
   if(!messages.some(m=>m.direction==='inbound')&&lead.needsReply){
    replies.add(lead.id);

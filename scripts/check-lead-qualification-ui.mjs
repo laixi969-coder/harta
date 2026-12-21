@@ -44,8 +44,8 @@ try {
   const crm=page.locator('#cm-conversations'),home=page.locator('#cm-workbench');
   async function openCRM(){
     await home.locator('h1').waitFor({state:'attached'});
-    if (!await crm.isVisible()) await home.getByRole('button',{name:'查看客户跟进',exact:true}).click();
-    await crm.getByRole('heading',{name:'客户跟进',exact:true}).waitFor();
+    if (!await crm.isVisible()) await page.locator('[data-nav=conversations]').click();
+    await crm.getByRole('heading',{name:'客户',exact:true}).waitFor();
   }
   async function selectBusiness(id){await crm.locator('[data-cm-business]').selectOption(id);}
   async function save(form,route,action) {

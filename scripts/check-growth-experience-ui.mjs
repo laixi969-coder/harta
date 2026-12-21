@@ -118,6 +118,12 @@ async function journey([name,engine,device],origin) {
     await el('.first-tasks').waitFor();
     await shot('start');
     assert.ok((await el('.first-tasks [data-cm=content]').boundingBox()).y<height);
+    await click(page.getByRole('button',{name:'查看创作方式',exact:true}));
+    for(const entry of ['content-feed','content-platform']){
+      const rect=await el('#cm-content-home [data-cm='+entry+']').boundingBox();
+      assert.ok(rect&&rect.y>=0&&rect.y+rect.height<=height,entry+' should be in view');
+    }
+    await nav('workbench');
     await click('.first-tasks [data-cm=go-prospecting]');
     await click('#cm-opportunities [data-acq-page=discover]');
     const search=page.frameLocator('#cm-openfind iframe');
@@ -154,6 +160,7 @@ async function journey([name,engine,device],origin) {
     await el('.studio-demand').waitFor();
     await shot('overview');
     await click('.studio-demand [data-cm=pending-needs]');
+    if(!await el('#cm-opportunities [data-candidate] [data-cm=raw-signal]').isVisible())await click('#cm-opportunities .hub-context > summary');
     await click('#cm-opportunities [data-candidate] [data-cm=raw-signal]');
     const signal=el('article[data-demand-id]');
     const topic=signal.locator('[data-acq-form=signal-topic]');
@@ -183,8 +190,11 @@ async function journey([name,engine,device],origin) {
     await question.waitFor();
     assert.equal(await question.inputValue(),title);
     await nav('workbench');
+    const mobileMenu=await el('#mobile-menu-toggle').isVisible();
+    if(mobileMenu)await click('#mobile-menu-toggle');
     await click('[data-theme-toggle]');
     assert.equal(await el('html').getAttribute('data-theme'),'dark');
+    if(mobileMenu)await click('[data-close-navigation]');
     await shot('dark');
     const final=readWorkspace(email);
     assert.equal(final.customers[0].demandTopics.length,1);
@@ -195,6 +205,7 @@ async function journey([name,engine,device],origin) {
     assert.equal(final.customers[0].firstResults.reviewedAt,undefined);
     assert.equal(final.customers[0].firstResults.draftAt,undefined);
     await click('.studio-action-strip [data-cm=pending-needs]');
+    if(!await el('#cm-opportunities [data-candidate] [data-cm=raw-signal]').isVisible())await click('#cm-opportunities .hub-context > summary');
     await click('#cm-opportunities [data-candidate] [data-cm=raw-signal]');
     const verify=signal.locator('[data-review-demand]');
     if(!await verify.evaluate(d=>d.open))await click(verify.locator(':scope > summary'));
