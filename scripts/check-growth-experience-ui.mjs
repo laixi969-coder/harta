@@ -79,7 +79,8 @@ async function journey([name,engine,device],origin) {
     await click('.nav-links a[href="#paths"]');
     await page.waitForFunction(()=>Math.abs(document.querySelector('#paths').getBoundingClientRect().top)<2);
     await shot('paths');
-    await click('.path-acquisition a');
+    await click('.path-acquisition summary');
+    await el('#lead-story').waitFor();
     await el('#lead-story').evaluate(n=>n.scrollIntoView({behavior:'instant'}));
     await shot('story');
     await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
@@ -97,6 +98,7 @@ async function journey([name,engine,device],origin) {
     await el('#try-harta select').selectOption({index:1});
     await click('[data-next]');
     assert.match(await el('[data-copy]').innerText(),/电脑/);
+    await click('.path-content summary');
     assert.match(await el('[data-sample=video] p').innerText(),/电脑/);
     await click('[data-sample=video] a');
     assert.equal(await el('[data-example=note]').getAttribute('aria-pressed'),'true');

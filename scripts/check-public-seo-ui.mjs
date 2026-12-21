@@ -73,7 +73,21 @@ try {
   animationPage.on('request', request => { if (request.url().includes('/three/')) threeRequests++; });
   await animationPage.goto(origin, { waitUntil: 'networkidle' });
   assert.equal(threeRequests, 0, 'Three.js must not load on initial viewport');
-  await animationPage.locator('.story').first().scrollIntoViewIfNeeded();
+  const pause = animationPage.getByRole('button', { name:'暂停背景动效' });
+  const cloud = animationPage.locator('.wind');
+  const title = animationPage.locator('h1');
+  const titleBox = await title.boundingBox();
+  const startX = (await cloud.boundingBox()).x;
+  await animationPage.waitForFunction(x => document.querySelector('.wind').getBoundingClientRect().x < x - 25, startX, {timeout:4000});
+  assert.deepEqual(await title.boundingBox(),titleBox,'The heading must stay still');
+  await pause.click();
+  const stopped = await animationPage.locator('.landscape-scene').screenshot();
+  await animationPage.waitForTimeout(240);
+  assert.deepEqual(await animationPage.locator('.landscape-scene').screenshot(),stopped,'Pause must freeze every layer');
+  await animationPage.getByRole('button',{ name:'播放背景动效' }).click();
+  await animationPage.waitForFunction(x => document.querySelector('.wind').getBoundingClientRect().x < x - 12, (await cloud.boundingBox()).x, {timeout:4000});
+  await animationPage.locator('.path-acquisition summary').click();
+  await animationPage.locator('#lead-story').scrollIntoViewIfNeeded();
   await animationPage.waitForRequest(request => request.url().includes('/three/'), { timeout: 5000 }).catch(() => assert.ok(threeRequests > 0));
   assert.ok(threeRequests > 0, 'Three.js must load when a story approaches');
 

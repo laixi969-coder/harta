@@ -31,6 +31,11 @@ function showPage(focus = false) {
   const signingIn = ['#login', '#form'].includes(location.hash);
   intro.hidden = signingIn;
   login.hidden = !signingIn;
+  if (['#lead-story', '#content-story'].includes(location.hash)) {
+    const story = document.querySelector(location.hash);
+    story.closest('details').open = true;
+    story.scrollIntoView({block:'center'});
+  }
   document.body.classList.toggle('is-login', signingIn);
   if (signingIn && (focus || location.hash)) document.getElementById('email').focus({ preventScroll: true });
   if (focus && !signingIn && location.hash === '#intro') document.querySelector('.landing-cta').focus({ preventScroll: true });
@@ -45,28 +50,4 @@ if ('IntersectionObserver' in window && !reduced.matches) {
     if (entry.isIntersecting) { entry.target.classList.add('revealed'); obs.unobserve(entry.target); }
   }), { threshold: 0.12 });
   document.querySelectorAll('[data-reveal]').forEach(el => observer.observe(el));
-  const words = new IntersectionObserver((entries, obs) => entries.forEach(entry => {
-    if (entry.isIntersecting) { entry.target.classList.add('active'); obs.unobserve(entry.target); }
-  }), { threshold: 0.5, rootMargin: '0px 0px -15% 0px' });
-  document.querySelectorAll('.word-reveal span').forEach(el => words.observe(el));
-} else document.querySelectorAll('.word-reveal span').forEach(el => el.classList.add('active'));
-
-const landscapeToggle = document.querySelector('.landscape-toggle');
-if (landscapeToggle) {
-  let paused = reduced.matches;
-  const updateLandscape = () => {
-    document.documentElement.classList.toggle('landscape-paused', paused || reduced.matches);
-    const label=paused || reduced.matches ? '播放背景动效' : '暂停背景动效';
-    landscapeToggle.setAttribute('aria-label',label);
-    landscapeToggle.hidden=reduced.matches;
-    landscapeToggle.setAttribute('aria-pressed', String(paused || reduced.matches));
-    landscapeToggle.disabled = reduced.matches;
-    landscapeToggle.title = reduced.matches ? '系统已启用减少动态效果' : label;
-  };
-  landscapeToggle.addEventListener('click', () => { paused = !paused; updateLandscape(); });
-  reduced.addEventListener('change', () => {
-    if (reduced.matches) paused = true;
-    updateLandscape();
-  });
-  updateLandscape();
 }

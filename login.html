@@ -10,17 +10,18 @@
   <meta name="twitter:card" content="summary">
   <title>Harta 灵鹿线索｜小红书、抖音内容创作与获客工作台</title>
   <meta name="robots" content="noindex, nofollow, noarchive">
-  <link rel="preload" as="image" href="/images/landing-landscape.webp" fetchpriority="high">
+  <link rel="preload" as="image" href="/images/dawn/ridge.webp" fetchpriority="high">
   <link rel="icon" href="images/harta-icon.png" type="image/png">
   <link rel="preload" href="css/fonts/landing-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/landing-page.css">
   <link rel="stylesheet" href="css/landing-demo.css">
+  <link rel="stylesheet" href="css/landing-ojo.css">
 </head>
 <body>
   <a class="skip" href="#main">跳到正文</a>
   <header class="site-header">
     <nav class="nav" aria-label="首页导航">
-      <a class="brand" href="/" aria-label="Harta 首页"><img class="brand-logo" src="images/harta-logo.png" width="1276" height="386" alt="Harta 灵鹿线索"></a>
+      <a class="brand" href="#intro" aria-label="Harta 首页"><img class="brand-logo" src="images/harta-logo.png" width="1276" height="386" alt="Harta 灵鹿线索"></a>
       <div class="nav-links" id="site-links"><a href="#paths">获客方式</a><a href="#workflow">如何使用</a><a href="#faq">常见问题</a><a href="/pricing/">价格</a></div>
       <div class="hero-access">
         <a href="/pricing/#estimate">申请开通</a>
@@ -34,8 +35,22 @@
       <div class="opening">
         <div class="hero-visual" aria-hidden="true">
           <div class="landscape-scene">
-            <img src="images/landing-landscape.webp" width="1672" height="941" alt="" fetchpriority="high">
-            <span class="landscape-glimmer"></span>
+            <div class="dawn">
+              <div class="sky"></div>
+              <div class="drift high-clouds"></div>
+              <div class="horizon">
+                <div class="drift wind"></div>
+                <div class="sun"></div>
+                <div class="drift wisps"></div>
+                <div class="peaks"></div>
+                <div class="drift mist"></div>
+                <div class="valley"></div>
+                <svg class="birds" viewBox="0 0 1600 940" fill="#101e43" aria-hidden="true">
+                  <g class="flock"></g>
+                </svg>
+                <img class="ridge" src="images/dawn/ridge.webp" width="2560" height="1280" alt="" fetchpriority="high">
+              </div>
+            </div>
           </div>
         </div>
         <section class="hero" aria-labelledby="hero-title">
@@ -48,6 +63,10 @@
             <a class="primary demo-link" href="#try-harta" hidden>免登录体验 <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true"><path d="M10 3v14m-6-6 6 6 6-6"/></svg></a>
             <a class="landing-cta" href="#login">进入工作台 <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg></a>
           </div>
+          <a class="explore-ojo" href="#try-harta">
+            <svg width="17" height="22" viewBox="0 0 17 22" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8.5 1v19m-7-7 7 7 7-7"/></svg>
+            向下探索
+          </a>
           <button class="landscape-toggle" type="button" aria-pressed="false" aria-label="暂停背景动效" hidden>
             <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path class="pause" d="M6 4h2.8v12H6zm5.2 0H14v12h-2.8z"/><path class="play" d="M6 3.5 16 10 6 16.5Z"/></svg>
           </button>
@@ -81,38 +100,38 @@
           </div>
         </section>
       </div>
-      <div class="marquee" aria-label="适用场景"><div class="wrap marquee-inner"><span>面向真实的增长工作</span><strong>发现需求</strong><strong>内容创作</strong><strong>客户跟进</strong><strong>效果复盘</strong></div></div>
       <section class="section wrap" id="paths" data-reveal>
-        <div class="section-heading"><p class="eyebrow">两条路径，同一个目标</p><h2 class="heading-2">让好内容与好沟通，<br>带来下一位客户。</h2><div class="paths-description"><p class="body-3">主动发现正在寻找答案的人，也用有方向的内容吸引他们。Harta 把线索、创作、跟进与复盘放在同一个工作台。</p><p class="body-3">从已有讨论中主动发现机会，或从内容出发建立信任。两条路径在客户跟进与复盘中汇合。</p></div></div>
+        <div class="section-heading"><p class="eyebrow">两条路径，同一个目标</p><h2 class="heading-2">让好内容与好沟通，<br>带来下一位客户。</h2></div>
         <div class="paths">
-          <article class="path path-acquisition"><div class="path-top"><a href="#lead-story">01 / 主动获客 <span aria-hidden="true">↗</span></a></div><div><h3 class="heading-3">从真实需求<br>开始对话。</h3><p class="body-3">关注平台内容和评论，梳理用户意图，沉淀线索并记录后续跟进，让有价值的需求不被遗漏。</p></div><div class="path-tags"><span>评论洞察</span><span>线索管理</span><span>跟进记录</span></div></article>
-          <article class="path path-content"><div class="path-top"><a href="#content-story">02 / 内容获客 <span aria-hidden="true">↗</span></a></div><div><h3 class="heading-3">让创作有方向，<br>让内容有承接。</h3><p class="body-3">围绕业务、人设与受众生成选题、图文、视频脚本及封面，并结合发布表现调整下一次创作。</p></div><div class="path-tags"><span>信息流自然与投放</span><span>小红书</span><span>抖音</span></div></article>
-        </div>
-      </section>
-      <section class="stories wrap" aria-label="产品工作方式">
-        <article class="story" id="lead-story" data-reveal><div class="story-copy"><p class="eyebrow">主动获客 / 从发现到跟进</p><h2 class="heading-2">一次真实提问，<br>一次连接的开始。</h2><p class="body-3">从平台讨论中发现需求，识别值得跟进的线索，记录每一次沟通，让机会持续向前。</p><p class="caption-2">以下为工作流程示意</p></div><aside class="story-sample" data-sample="lead" hidden>
+          <article class="path path-acquisition"><div class="path-top">01 / 主动获客</div><div><h3 class="heading-3">从真实需求<br>开始对话。</h3><p class="body-3">关注平台内容和评论，梳理用户意图，沉淀线索并记录后续跟进，让有价值的需求不被遗漏。</p></div><div class="path-tags"><span>评论洞察</span><span>线索管理</span><span>跟进记录</span></div>
+            <details><summary>查看跟进示例</summary>
+              <article class="story" id="lead-story" data-reveal><div class="story-copy"><p class="eyebrow">主动获客 / 从发现到跟进</p><h2 class="heading-2">一次真实提问，<br>一次连接的开始。</h2><p class="body-3">从平台讨论中发现需求，识别值得跟进的线索，记录每一次沟通，让机会持续向前。</p><p class="caption-2">以下为工作流程示意</p></div><aside class="story-sample" data-sample="lead" hidden>
             <small>模拟评论</small><blockquote></blockquote>
             <h3></h3><p></p>
             <a href="#try-harta">换一条评论 ↑</a>
-          </aside><div class="story-visual lead-visual" aria-label="需求信号汇聚为客户线索的动态示意"><img class="story-art" src="images/landing-leads.webp" alt="晨光下溪流汇入湖泊，远处是绿色山丘" width="1536" height="1024" loading="lazy"><span class="visual-caption">需求信号 <span>→</span> 客户线索</span><span class="story-index">01 / DISCOVER</span></div></article>
-        <article class="story story-reverse" id="content-story" data-reveal><div class="story-copy"><p class="eyebrow">内容获客 / 从选题到作品</p><h2 class="heading-2">让每一次创作，<br>都有值得回应的问题。</h2><p class="body-3">为信息流、小红书和抖音准备内容，把选题、图文、视频脚本和封面放在一起构思。</p><p class="caption-2">以下为创作形式示意</p></div><aside class="story-sample" data-sample="video" hidden>
+          </aside><div class="story-visual lead-visual" aria-label="需求信号汇聚为客户线索的动态示意"><img class="story-art" src="images/landing-leads.webp" alt="晨光下溪流汇入湖泊，远处是绿色山丘" width="1536" height="1024" loading="lazy"><span class="visual-caption">需求信号 <span>→</span> 客户线索</span><span class="story-index">01 / DISCOVER</span></div></article></details>
+          </article>
+          <article class="path path-content"><div class="path-top">02 / 内容获客</div><div><h3 class="heading-3">让创作有方向，<br>让内容有承接。</h3><p class="body-3">围绕业务、人设与受众生成选题、图文、视频脚本及封面，并结合发布表现调整下一次创作。</p></div><div class="path-tags"><span>信息流自然与投放</span><span>小红书</span><span>抖音</span></div>
+            <details><summary>查看创作示例</summary>
+              <article class="story story-reverse" id="content-story" data-reveal><div class="story-copy"><p class="eyebrow">内容获客 / 从选题到作品</p><h2 class="heading-2">让每一次创作，<br>都有值得回应的问题。</h2><p class="body-3">为信息流、小红书和抖音准备内容，把选题、图文、视频脚本和封面放在一起构思。</p><p class="caption-2">以下为创作形式示意</p></div><aside class="story-sample" data-sample="video" hidden>
             <small>短视频脚本示例</small><h3></h3><p></p>
             <a href="#try-harta">查看图文选题 ↑</a>
-          </aside><div class="story-visual content-visual" aria-label="一个选题演化为多种内容形式的动态示意"><img class="story-art" src="images/landing-content.webp" alt="暖橙色草地环绕湖面，远处山丘层叠" width="1536" height="1024" loading="lazy"><span class="visual-caption">一个洞察 <span>→</span> 多种表达</span><span class="story-index">02 / CREATE</span></div></article>
+          </aside><div class="story-visual content-visual" aria-label="一个选题演化为多种内容形式的动态示意"><img class="story-art" src="images/landing-content.webp" alt="暖橙色草地环绕湖面，远处山丘层叠" width="1536" height="1024" loading="lazy"><span class="visual-caption">一个洞察 <span>→</span> 多种表达</span><span class="story-index">02 / CREATE</span></div></article></details>
+          </article>
+        </div>
       </section>
-      <section class="statement" data-reveal><canvas class="visual-canvas statement-canvas" data-visual="review" aria-hidden="true"></canvas><div class="wrap"><p class="eyebrow">内容与线索，在这里连接</p><h2 class="heading-2 word-reveal" aria-label="每一个问题，都可能是内容的起点。每一次跟进，都让你更了解客户。"><span>每一个问题，</span><span>都可能是</span><span>内容的起点。</span><br><span>每一次跟进，</span><span>都让你</span><span>更了解客户。</span></h2></div></section>
+
       <section class="section wrap workflow" id="workflow" data-reveal><div class="section-heading"><div><p class="eyebrow">HOW IT WORKS</p><p class="caption-2 hero-footnote">主动获客 · 内容创作 · 客户跟进</p></div><h2 class="heading-2">从想法到行动，<br>一步步走下去。</h2></div><div class="steps"><article><span>01</span><h3 class="heading-5">认识你的业务</h3><p class="body-3">补充业务、产品和人设资料，连接可用的平台数据源，为发现与创作提供上下文。</p></article><article><span>02</span><h3 class="heading-5">发现或创造机会</h3><p class="body-3">从评论中寻找需求，或为信息流、小红书和抖音制作图文与视频内容。</p></article><article><span>03</span><h3 class="heading-5">跟进并持续复盘</h3><p class="body-3">记录客户进展、作品和账号表现，将观察带回下一轮内容与行动。</p></article></div></section>
       <section class="section wrap faq" id="faq" data-reveal><div><p class="eyebrow">常见问题</p><h2 class="heading-2">开始之前，<br>你可能想知道。</h2></div><div class="faq-list">
-        <details><summary>Harta 适合谁使用？</summary><p>适合希望通过主动发现需求和内容创作获得客户的个人经营者及内容团队。</p></details>
+        <details><summary>Harta 适合谁使用？</summary><p>适合希望通过主动发现需求和内容创作获得客户的个人经营者及内容团队。</p><p>面向真实的增长工作 · 发现需求 → 内容创作 → 客户跟进 → 效果复盘</p><p class="body-3">主动发现正在寻找答案的人，也用有方向的内容吸引他们。Harta 把线索、创作、跟进与复盘放在同一个工作台。</p><p class="body-3">从已有讨论中主动发现机会，或从内容出发建立信任。两条路径在客户跟进与复盘中汇合。</p><p>内容与线索，在这里连接。每一个问题，都可能是内容的起点。每一次跟进，都让你更了解客户。</p></details>
         <details><summary>支持哪些内容形式？</summary><p>支持信息流内容，以及小红书和抖音的图文、视频创作，也提供脚本、封面和直播相关工作流。</p></details>
         <details><summary>信息流只支持投放内容吗？</summary><p>不是。信息流创作同时考虑自然分发和付费投放的不同目标。</p></details>
         <details><summary>如何获取平台评论？</summary><p>在平台账号设置中配置可用的数据源。实际可获取的数据取决于连接状态、平台和数据服务的能力。</p></details>
         <details><summary>生成的内容可以直接发布吗？</summary><p>请先核对事实、素材及平台要求，再决定如何发布。内容建议不保证流量或转化结果。</p></details>
         <details><summary>如何开始使用？</summary><p>已有账号可以直接登录。首次使用可在价格页申请开通，收到管理员提供的激活码后注册。</p></details>
-      </div></section>
-      <section class="wrap delivery" aria-labelledby="delivery-example"><h2 class="heading-3" id="delivery-example">一份厨房收纳内容怎么交付</h2><details><summary>查看图文与短视频示例</summary><p>示例提问「尺寸量过了，为什么盒子放进去，柜门还是关不上？」业务提供柜内净宽的测量方法和一张铰链照片。</p><p>图文用关不上的柜门做封面，在实拍上标出铰链。最后一页示范在柜门能关合的位置量净宽。短视频第一镜拍盒子顶住柜门，接着取出盒子、指向铰链、用尺测量。</p><p>拍摄需要一扇柜门、一个盒子和一把尺。发布后可按本篇目标登记收藏或有效咨询。此处为合成演示。</p></details></section>
+      <details><summary>一份厨房收纳内容怎么交付？</summary><p>示例提问「尺寸量过了，为什么盒子放进去，柜门还是关不上？」业务提供柜内净宽的测量方法和一张铰链照片。</p><p>图文用关不上的柜门做封面，在实拍上标出铰链。最后一页示范在柜门能关合的位置量净宽。短视频第一镜拍盒子顶住柜门，接着取出盒子、指向铰链、用尺测量。</p><p>拍摄需要一扇柜门、一个盒子和一把尺。发布后可按本篇目标登记收藏或有效咨询。此处为合成演示。</p></details></div></section>
       <section class="final-cta"><div class="wrap"><p class="eyebrow">下一位客户，从一次发现开始</p><h2 class="heading-2">把增长的每一步，<br>连接起来。</h2><a class="primary button-md" href="#login">进入工作台 <span aria-hidden="true">↗</span></a><p class="caption-2">已有账号即可登录 · 注册需要激活码</p></div></section>
-      <footer class="footer wrap"><a class="brand" href="/"><img class="brand-logo" src="images/harta-logo.png" width="1276" height="386" alt="Harta 灵鹿线索"></a><span>让每一次内容与沟通更接近客户。</span><nav class="footer-links" aria-label="产品资料"><a href="/pricing/">价格与费用</a><a href="/product/">产品说明</a><a href="/guides/content-acquisition/">内容获客</a><a href="/guides/comment-leads/">评论线索</a><a href="/guides/review/">效果复盘</a></nav><a href="#main">回到顶部 ↑</a></footer>
+      <footer class="footer wrap"><a class="brand" href="#intro"><img class="brand-logo" src="images/harta-logo.png" width="1276" height="386" alt="Harta 灵鹿线索"></a><span>让每一次内容与沟通更接近客户。</span><nav class="footer-links" aria-label="产品资料"><a href="/pricing/">价格与费用</a><a href="/product/">产品说明</a><a href="/guides/content-acquisition/">内容获客</a><a href="/guides/comment-leads/">评论线索</a><a href="/guides/review/">效果复盘</a></nav><a href="#main">回到顶部 ↑</a></footer>
     </div>
     <section class="login-screen" id="login" aria-labelledby="login-title" hidden>
       <div class="login-card"><a class="landing-back" href="#intro">← 返回首页</a><p class="eyebrow">HARTA / WORKSPACE</p><h2 class="heading-3" id="login-title">登录工作台</h2><p class="body-3 login-note">继续你的创作与获客。</p>
@@ -133,6 +152,7 @@
       </div>
     </section>
   </main>
+  <script defer src="js/gsap.min.js"></script>
   <script type="module" src="js/landing.js"></script>
   <script type="module" src="js/landing-demo.js"></script>
   <script type="module" src="js/landing-visuals.js"></script>
