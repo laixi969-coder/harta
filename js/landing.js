@@ -1,6 +1,33 @@
 const intro = document.getElementById('intro');
 const login = document.getElementById('login');
+const menu = document.querySelector('.menu-toggle');
+const header = document.querySelector('.site-header');
+const narrow = matchMedia('(max-width: 760px)');
+function setMenu(open) {
+  menu.setAttribute('aria-expanded',String(open));
+  header.classList.toggle('menu-open',open);
+}
+menu.hidden = false;
+menu.addEventListener('click', event => {
+  const opening = !header.classList.contains('menu-open');
+  setMenu(opening);
+  if (opening && event.detail === 0) header.querySelector('.nav-links a').focus();
+});
+document.addEventListener('click', event => {
+  if (!menu.contains(event.target)) setMenu(false);
+});
+header.addEventListener('focusout',event=>{
+  if (event.relatedTarget && !header.contains(event.relatedTarget)) setMenu(false);
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && header.classList.contains('menu-open')){
+    setMenu(false);
+    menu.focus();
+  }
+});
+narrow.addEventListener('change', () => setMenu(false));
 function showPage(focus = false) {
+  setMenu(false);
   const signingIn = ['#login', '#form'].includes(location.hash);
   intro.hidden = signingIn;
   login.hidden = !signingIn;
@@ -24,28 +51,17 @@ if ('IntersectionObserver' in window && !reduced.matches) {
   document.querySelectorAll('.word-reveal span').forEach(el => words.observe(el));
 } else document.querySelectorAll('.word-reveal span').forEach(el => el.classList.add('active'));
 
-// Animate the product illustrations only when they enter view.
-if ('IntersectionObserver' in window && !reduced.matches && window.gsap) {
-  const storyObserver = new IntersectionObserver((entries, observer) => {
-    entries.forEach(entry => {
-      if (!entry.isIntersecting) return;
-      const items = entry.target.querySelectorAll('.story-node, .format-card');
-      gsap.from(items, { y: 24, autoAlpha: 0, duration: 0.8, stagger: 0.16, ease: 'power3.out', clearProps: 'opacity,visibility,transform' });
-      observer.unobserve(entry.target);
-    });
-  }, { threshold: 0.25 });
-  document.querySelectorAll('.story-visual').forEach(el => storyObserver.observe(el));
-}
-
 const landscapeToggle = document.querySelector('.landscape-toggle');
 if (landscapeToggle) {
   let paused = reduced.matches;
   const updateLandscape = () => {
     document.documentElement.classList.toggle('landscape-paused', paused || reduced.matches);
-    landscapeToggle.textContent = paused || reduced.matches ? '播放背景动效' : '暂停背景动效';
+    const label=paused || reduced.matches ? '播放背景动效' : '暂停背景动效';
+    landscapeToggle.setAttribute('aria-label',label);
+    landscapeToggle.hidden=reduced.matches;
     landscapeToggle.setAttribute('aria-pressed', String(paused || reduced.matches));
     landscapeToggle.disabled = reduced.matches;
-    landscapeToggle.title = reduced.matches ? '系统已启用减少动态效果' : '';
+    landscapeToggle.title = reduced.matches ? '系统已启用减少动态效果' : label;
   };
   landscapeToggle.addEventListener('click', () => { paused = !paused; updateLandscape(); });
   reduced.addEventListener('change', () => {

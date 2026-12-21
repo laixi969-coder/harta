@@ -57,17 +57,37 @@ async function journey([name,engine,device],origin) {
     console.log(name, browser.version(),device.viewport);
     await page.goto(origin);
     await el('#try-harta').waitFor();
+    await el('.landscape-scene img').evaluate(img=>img.decode());
     if(process.env.HARTA_TEST_RELEASES)assert.match(await el('script[src$="landing-demo.js"]').getAttribute('src'),/^\/_ui\/client\//);
     await shot('home');
+    const fontLoaded=await page.evaluate(async()=>{
+      for(const node of document.querySelectorAll('#hero-title,.hero-description,[data-comment],.story-sample blockquote,#email')){
+        const style=getComputedStyle(node);
+        const faces=await document.fonts.load(style.fontWeight+' 16px '+style.fontFamily,'找到客户');
+        if(!faces.some(face=>face.family.includes('思源黑体') && face.status==='loaded'))return false;
+      }
+      return true;
+    });
+    assert.ok(fontLoaded,name+' should render Source Han Sans without external requests');
     assert.ok((await el('.nav-login').boundingBox()).height<=48);
     assert.ok((await el('.landscape-scene img').boundingBox()).width>=device.viewport.width-1);
-    await el('#paths').evaluate(n=>n.scrollIntoView({behavior:'instant'}));
+    for(const target of ['.demo-link','.landing-cta']){
+      const box=await el(target).boundingBox();
+      assert.ok(box.y>=0 && box.y+box.height<=height && box.height>=44,target+' should fit the first screen');
+    }
+    if(await el('.menu-toggle').isVisible())await click('.menu-toggle');
+    await click('.nav-links a[href="#paths"]');
+    await page.waitForFunction(()=>Math.abs(document.querySelector('#paths').getBoundingClientRect().top)<2);
     await shot('paths');
     await click('.path-acquisition a');
     await el('#lead-story').evaluate(n=>n.scrollIntoView({behavior:'instant'}));
     await shot('story');
     await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
-    assert.ok((await el('[data-comment]').first().boundingBox()).y<height);
+    await click('.demo-link');
+    await page.waitForFunction(()=>document.querySelector('#try-harta').getBoundingClientRect().top<=innerHeight/3);
+    const first=await el('[data-comment]').first().boundingBox();
+    assert.ok(first.y>=0 && first.y+first.height<=height);
+    await shot('demo');
     await click(el('[data-comment]').nth(1));
     await click('[data-example=video]');
     assert.match(await el('[data-copy]').innerText(),/柜门/);

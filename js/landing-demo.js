@@ -127,3 +127,5 @@ for (const story of [leadStory, videoStory]) {
 }
 render();
 demo.hidden = leadStory.hidden = videoStory.hidden = false;
+document.querySelector('.demo-link').hidden = false;
+if (location.hash === '#try-harta') demo.scrollIntoView({behavior:'instant'});
