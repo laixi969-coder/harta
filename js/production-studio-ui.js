@@ -6,6 +6,11 @@ const bodyText = (fields,mode) => mode==='live'
   ? ['liveOpen','liveSegments','liveInteraction','liveOffer','liveClose'].map(k=>fields[k]).filter(Boolean).join('\n\n')
   : fields.script || '';
 
+export function imageStrip(cover,pages=[]) {
+  const items=[...(cover?[{url:cover,label:'封面'}]:[]),...pages.map(p=>({url:p.url,label:'第 '+p.number+' 页'}))];
+  return items.map(({url,label})=>`<button type="button" data-full-image aria-label="放大${label}"><img width="72" height="96" alt="${label}" src="${esc(url)}"></button>`).join('');
+}
+
 // Real draft text and generated images only. This is a reading preview, not a
 // simulated platform post, publication receipt or generated video.
 export function productionStudio(o) {
@@ -29,6 +34,7 @@ export function productionStudio(o) {
           <header><strong>草稿预览</strong><span data-production-preview-mode>${esc(modes[o.mode])}</span></header>
           <div class="production-preview-media"><img data-ai-cover-preview width="900" height="1200" alt="当前制作封面预览" ${o.previewCover?`src="${esc(o.previewCover)}"`:'hidden'}><div class="production-preview-empty"><span aria-hidden="true">▧</span><strong>封面待制作</strong><p>暂无图片。可在「封面与图文」生成或上传。</p></div></div>
           <a data-ai-cover-download class="btn ghost" download="harta-ai-cover.png" ${o.previewCover?`href="${esc(o.previewCover)}"`:'hidden'}>下载当前封面</a>
+          <div data-image-strip aria-label="整组图片预览">${o.mode==='image'?imageStrip(o.previewCover,o.previewPages):''}</div>
           <div class="production-preview-copy"><h4 data-production-preview-title>${esc(o.fields.title || '标题待填写')}</h4><p data-production-preview-body>${esc(bodyText(o.fields,o.mode) || '填写正文或生成脚本后，在这里查看当前草稿。')}</p></div>
           <footer>仅展示当前制作输入，尚未发布。</footer>
         </aside>

@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {accountReviewSuggestions,reviewExperiment} from './account-review-suggestions.js';
-const row=(id,metrics={})=>({publicationId:id,outcomeId:`out-${id}`,title:id,views:null,qualifiedLeads:null,completionRate:null,...metrics});
+const row=(id,metrics={})=>({trafficSource:'natural',workFormat:'video',offer:'量尺',goal:'reach_leads',publicationId:id,outcomeId:`out-${id}`,title:id,views:null,qualifiedLeads:null,completionRate:null,...metrics});
 const group=rows=>({accountId:'a',platform:'抖音',start:'2026-01-01',end:'2026-01-07',rows});
 describe('账号复盘建议',()=>{
   it('separates reach and qualified leads and cites the observations',()=>{
@@ -46,4 +46,19 @@ describe('账号复盘建议',()=>{
     expect(suggestion.hypothesis).toContain('不能判断观众在哪一秒离开');
     expect(accountReviewSuggestions({rows:[row('a',{views:20}),row('b',{views:30})]})).toEqual([]);
   });
+});
+
+it('只用同产品、实际流量来源、形式与目标相同的作品提出假设',()=>{
+  const a=row('A',{views:100});
+  for(const patch of [{trafficSource:''},{trafficSource:'mixed'},{trafficSource:'paid'},{workFormat:'image'},{offer:'安装'},{offer:''},{goal:'reach'}]) {
+    const b=row('B',{views:10000,source:'自然推荐',distributionIntent:'natural',...patch});
+    expect(accountReviewSuggestions(group([a,b]))).toEqual([]);
+    expect(accountReviewSuggestions(group([a,b,row('C',{views:110})]))[0].publicationIds).toEqual(['C','A']);
+  }
+});
+it('不同产品各自给出建议且选择标识不同',()=>{
+  const samples=[row('A',{views:100}),row('B',{views:500}),row('C',{views:120,offer:'安装'}),row('D',{views:170,offer:'安装'})];
+  const list=accountReviewSuggestions(group(samples));
+  expect(list.map(item=>item.publicationIds)).toEqual([['B','A'],['D','C']]);
+  expect(list[0].id).not.toBe(list[1].id);
 });

@@ -1,11 +1,12 @@
+import { reviewContextText } from './outcome-context.js';
 import { comparisonEvidenceView } from './keyword-comparison-ui.js';
 import { alignCraftReview, changeCraftReview, craftKey } from './craft-edits.js';
 import {CONTENT_JOBS,contentJob} from './content-job.js';
-import { productionStudio, updateProductionPreview, showProductionPanel } from './production-studio-ui.js';
+import { imageStrip, productionStudio, updateProductionPreview, showProductionPanel } from './production-studio-ui.js';
 import { renderStandardRules, standardRuleRow, readStandardRules } from './creation-standards-ui.js';
 import { metricSourceText } from './account-csv-carry.js';
 import { isRealEvidence } from './evidence-kind.js';
-import { carryOutcome } from './outcome-carry.js';
+import { carryOutcome, outcomeContextFields } from './outcome-carry.js';
 import { FIELD_LABELS } from './platform-content.js';
 import { GROWTH_GOALS, GROWTH_BRIEF_LABELS, METRICS, growthGoal, outcomeAssessment, interactionReview } from './growth.js';
 import { PROFILE_FIELDS, evaluateCreatorProfile } from './creator-profile.js';
@@ -13,7 +14,7 @@ import { renderCreatorProfile, profileAssessmentHtml } from './creator-profile-u
 import { comparableOutcomes, packOutcomes, accountMemoryCurrent, reviewMetricText, reviewPackText } from './creator-review.js';
 import { CREATOR_PACKS } from './creator-play-packs.js';
 import { PRODUCTION_COPY_FIELDS, PRODUCTION_COPY_KEYS, PRODUCTION_FIELDS, productionFieldLabels, productionIssues, productionDraft, productionDraftKey, missingProductionFields, shootingGuide, productionDocument } from './production-workflow.js';
-import { makeImagePages, parseImagePages, pagePhotos, productionInventory, validateImagePageSet, imagePageSetWarning } from './image-pages.js';
+import { makeCover, normalizeImageDraft, imageDraftIssues, imageQualityHints, makeImagePages, parseImagePages, pagePhotos, productionInventory, validateImagePageSet, imagePageSetWarning } from './image-pages.js';
 import { packAsSent } from './pack-edits.js';
 import { publicationAttributionCounts } from './publication-attribution.js';
 import { referenceOverlaps } from './reference-overlap.js';
@@ -55,6 +56,15 @@ function showProductionPages(grid,pages) {
   grid.replaceChildren(...pages.map(p=>{const figure=document.createElement('figure'),img=document.createElement('img'),caption=document.createElement('figcaption'),link=document.createElement('a');img.width=900;img.height=1200;img.src=p.url;img.alt=`第${p.number}页预览`;link.className='btn ghost';link.download=`harta-page-${p.number}.png`;link.href=p.url;link.textContent=`下载第 ${p.number} 页`;caption.append(link);figure.append(img,caption);return figure;}));
 }
 
+function refreshStrip(box,pages) {
+  const strip=box.querySelector('[data-image-strip]');
+  if(!strip)return;
+  if(box.querySelector('[name="production-live"]').value!=='image'){strip.replaceChildren();return;}
+  const cover=box.querySelector('[data-ai-cover-preview]');
+  const current=pages??[...strip.querySelectorAll('img')].filter(img=>img.alt!=='封面').map((img,i)=>({url:img.src,number:i+1}));
+  strip.innerHTML=imageStrip(cover.hidden?'':cover.src,current);
+}
+
 const readCards = box => [...box.querySelectorAll('.growth-fact')].map(row => Object.fromEntries(['text','source','scope','status'].map(k => [k,row.querySelector(`[name="fact-${k}"]`).value])));
 const productionValues = box => Object.fromEntries(Object.keys(PRODUCTION_FIELDS).map(k => [k, box.querySelector(`[name="production-${k}"]`)?.value || '']));
 function craftControls(review,fields,mode,references) {
@@ -73,6 +83,11 @@ const rememberInput = (field,getWorkspace) => {
   if (box.dataset.growthPack) {
     const key = inputKey(box), values = postInputs.get(key) || {};
     values[field.name] = field.value;
+    if(['production-shots','production-imagePlan'].includes(field.name)){
+      // Keep both halves of a legacy split during navigation before the first save.
+      values['production-shots']=box.querySelector('[name="production-shots"]').value;
+      values['production-imagePlan']=box.querySelector('[name="production-imagePlan"]').value;
+    }
     postInputs.set(key, values);
     if(field.name.startsWith('production-')){updateProductionPreview(box);const factReview=box.querySelector('[data-production-fact-review]');if(factReview?.dataset.completed==='true'){factReview.textContent='制作内容已变化，请重新进行事实核对。';factReview.dataset.completed='false';}const craftReview=box.querySelector('[data-production-craft-review]');if(craftReview?.dataset.review && field.name!=='production-live' && getWorkspace){
       const c=getWorkspace().customers.find(c=>c.id===box.dataset.growthCustomer),p=[...(c?.packs||[]),...(c?.drops||[])].find(p=>p.id===box.dataset.growthPack);
@@ -85,9 +100,10 @@ const rememberInput = (field,getWorkspace) => {
       const preview=box.querySelector('[data-ai-cover-preview]'),link=box.querySelector('[data-ai-cover-download]');
       if(preview)preview.hidden=true;if(link)link.hidden=true;
     }
-    if ((['production-pagePhotos','production-shots','cover-template'].includes(field.name) || (field.name==='production-live' && field.value!=='image')) && generatedPages.has(key)) {
+    if (['production-pagePhotos','production-shots','cover-template','production-live'].includes(field.name)) {
+      refreshStrip(box,[]);
       generatedPages.delete(key);const grid=box.querySelector('[data-page-templates]');if(grid)grid.replaceChildren();
-    }
+    }else if(['production-cover','production-coverLayout'].includes(field.name))refreshStrip(box);
   } else {
     const key = box.dataset.growthCustomer, values = settingsInputs.get(key) || {};
     if(field.name.startsWith('standard-')){
@@ -142,10 +158,12 @@ export function renderGrowthSettings(customer) {
 }
 function photoRows(raw,settings,inventory,plan=''){
   const pages=String(raw).split(/\r?\n/).map(s=>s.trim()).filter(Boolean).slice(0,10),saved=pagePhotos(settings),files=inventory.filter(a=>a.mime?.startsWith('image/'));
+  while(pages.length<saved.length)pages.push('');
   return pages.map((line,i)=>{
+    if(!line&&!saved[i])return '<div data-photo-row hidden><input data-photo-id></div>';
     const row=saved[i],hint=plan.split(/\r?\n/)[i]||line;
     const matched=files.find(a=>{const stem=a.originalName.replace(/\.[^.]+$/,'');return stem.length>=2 && (line+' '+hint).includes(stem);});
-    return `<fieldset data-photo-row><legend>第 ${i+1} 页 · ${esc(line.slice(0,24))}</legend><label>画面<select data-photo-id><option value="">文字卡</option>${files.map(a=>`<option value="${esc(a.id)}" ${row?.id===a.id?'selected':''}>${esc(a.originalName)}${matched===a?'（与本页匹配）':''}</option>`).join('')}</select></label>${hint!==line?`<small>${esc(hint.slice(0,150))}</small>`:''}<label>实拍标注<input data-photo-label maxlength="32" value="${esc(row?.label||'')}" placeholder="如：铰链占用的位置"></label><label>标记位置<select data-photo-point>${[['left','左侧'],['center','中间'],['right','右侧']].map(([v,n])=>`<option value="${v}" ${(row?.point||'center')===v?'selected':''}>${n}</option>`).join('')}</select></label></fieldset>`;
+    return `<fieldset data-photo-row><legend>第 ${i+1} 页 · ${esc(line.slice(0,24)||'已移除，改选文字卡可取消实拍')}</legend><label>画面<select data-photo-id><option value="">文字卡</option>${files.map(a=>`<option value="${esc(a.id)}" ${row?.id===a.id?'selected':''}>${esc(a.originalName)}${matched===a?'（与本页匹配）':''}</option>`).join('')}</select></label>${hint!==line?`<small>${esc(hint.slice(0,150))}</small>`:''}<label>实拍标注<input data-photo-label maxlength="32" value="${esc(row?.label||'')}" placeholder="如：铰链占用的位置"></label><label>标记位置<select data-photo-point>${[['left','左侧'],['center','中间'],['right','右侧']].map(([v,n])=>`<option value="${v}" ${(row?.point||'center')===v?'selected':''}>${n}</option>`).join('')}</select></label></fieldset>`;
   }).join('');
 }
 function productionEditFields(mode) {
@@ -162,10 +180,26 @@ export function renderProduction(customerId, pack, platform, index, packSettings
   const legacy = pack.productionDrafts?.[key], mode = values['production-live'] ?? (legacy?.live ? 'live' : legacy?.format || (productionDraft(pack,platform,index,true) && !legacy ? 'live' : pack.origin?.format || (platform==='公众号'?'article':'video')));
   const draft = productionDraft(pack,platform,index,mode==='live');
   const stale = draft && JSON.stringify(draft.sourceContent) !== JSON.stringify(current);
-  const defaults = {script:current.body || '',shots:current.shots || '',title:current.title || '',cover:current.cover || '',coverLayout:current.coverLayout || '',hook:current.hook || '',cta:current.cta || ''};
+  const defaults = {script:current.body || '',shots:current.shots || '',imagePlan:mode==='image'?pack.execution?.[index]?.imagePlan||'':'',title:current.title || '',cover:current.cover || '',coverLayout:current.coverLayout || '',hook:current.hook || '',cta:current.cta || ''};
+  const studioFields=Object.fromEntries(Object.keys(PRODUCTION_FIELDS).map(name=>[name,values[`production-${name}`] ?? draft?.fields?.[name] ?? defaults[name] ?? '']));
+  let imageNotice='';
+  if(mode==='image'&&values['production-shots']==null&&values['production-imagePlan']==null){
+    // The platform view collapses blank lines. Preserve unedited page boundaries
+    // from the raw shell, without bypassing a later user edit.
+    const raw=pack.shells?.[platform]?.[index]?.shots;
+    const source=!draft&&!pack.edits?.[key+'|shots']&&typeof raw==='string'&&raw.trim().replace(/\n+/g,'\n')===studioFields.shots?raw:studioFields.shots;
+    const normalized=normalizeImageDraft({...studioFields,shots:source});
+    if(normalized.shots!==studioFields.shots||normalized.imagePlan!==studioFields.imagePlan){
+      if(normalized.imagePlan.length<=12000){
+        studioFields.shots=normalized.shots;
+        studioFields.imagePlan=normalized.imagePlan;
+        imageNotice=normalized.warnings.join(' ')||'已分开上图文字和制作说明，请核对后保存。';
+      }else imageNotice='画面说明过长，请先整理再出图。';
+    }
+  }
   const labels = productionFieldLabels(mode, pack.workReferences);
   const productionField = name => {
-    const value = values[`production-${name}`] ?? draft?.fields?.[name] ?? defaults[name] ?? '';
+    const value = studioFields[name];
     if (name === 'pagePhotos') return `<input type="hidden" name="production-pagePhotos" value="${esc(value)}">`;
     const fieldName = esc(labels[name]);
     const label = `<span data-production-field-label="${name}">${fieldName}</span>`;
@@ -181,33 +215,36 @@ export function renderProduction(customerId, pack, platform, index, packSettings
   const { primary, other } = productionEditFields(mode);
   const productionFields=productionField('title')+primary.map(productionField).join('')+`<details data-production-other><summary>其他制作字段（选填）</summary>${other.map(productionField).join('')}</details>`;
   const coverKey=JSON.stringify([customerId,pack.id,platform,String(index)]), savedCover=generatedCovers.get(coverKey);
-  const coverLine=String(values['production-cover'] ?? draft?.fields?.cover ?? defaults.cover ?? '').trim();
-  const coverLayout=String(values['production-coverLayout'] ?? draft?.fields?.coverLayout ?? defaults.coverLayout ?? '').trim();
+  const coverLine=studioFields.cover.trim();
+  const coverLayout=studioFields.coverLayout.trim();
   let previewCover=savedCover?.line===coverLine && (savedCover.layout == null || savedCover.layout===coverLayout) && savedCover.source===JSON.stringify(current) ? savedCover.url : '';
-  const theme=values['cover-template'] || 'ink', pageInput=String(values['production-shots'] ?? draft?.fields?.shots ?? defaults.shots ?? ''), savedPages=generatedPages.get(coverKey);
-  const photoSettings=values['production-pagePhotos']??draft?.fields?.pagePhotos??'';
+  const theme=values['cover-template'] || 'ink', pageInput=studioFields.shots, savedPages=generatedPages.get(coverKey);
+  const photoSettings=studioFields.pagePhotos;
   const pagePreview=savedPages?.input===JSON.stringify([pageInput,theme,photoSettings])?savedPages.pages:[];
   const savedBundle=live ? (pack.productionAssets?.[`${key}|live`] || pack.productionAssets?.[key]) : pack.productionAssets?.[key], bundle=savedBundle && (savedBundle.format==='live')===live ? savedBundle : null, assetUrl=name=>'/api/production-assets?'+new URLSearchParams({customerId,packId:pack.id,platform,index:String(index),bundleId:bundle.id,name}).toString();
   if(!previewCover && bundle && draft && bundle.version===draft.version && !stale && bundle.fields?.cover===coverLine && bundle.fields?.coverLayout===coverLayout && bundle.images.some(image=>image.name==='cover.png'))previewCover=assetUrl('cover.png');
   const returned=pack.studioReturnDrafts?.[key];
-  const review=returned?`<section class="cm-notice" data-studio-return-review><h4>工作室文案待核对</h4><p>采用后更新原作品的标题与正文；其他制作字段保留。请确认这与实际准备发布的版本一致。</p><details><summary>查看原作品标题与正文</summary><p class="asis">${esc(current.title || '')}</p><p class="asis">${esc(current.body || '')}</p></details><p><strong>送回的标题</strong></p><p class="asis">${esc(returned.title)}</p><p><strong>送回的正文与话题</strong></p><p class="asis">${esc(returned.body)}</p><button type="button" class="btn" data-growth-action="studio-return-apply" data-draft="${esc(returned.id)}">核对后采用工作室文案</button><button type="button" class="btn ghost" data-growth-action="studio-return-discard" data-draft="${esc(returned.id)}">舍弃送回的文案</button></section>`:'';
+  const videoReturn=(returned?.kind||draft?.format||pack.origin?.format)==='video';
+  const returnLabel=videoReturn?'发布描述':'正文';
+  const review=returned?`<section class="cm-notice" data-studio-return-review><h4>工作室文案待核对</h4><p>采用后更新标题与${returnLabel}，保留${videoReturn?'口播和分镜':'其他制作字段'}。</p><details><summary>查看原作品标题与${returnLabel}</summary><p class="asis">${esc(current.title || '')}</p><p class="asis">${esc((videoReturn?current.caption:current.body)||'')}</p></details><p><strong>送回的标题</strong></p><p class="asis">${esc(returned.title)}</p><p><strong>送回的${returnLabel}与话题</strong></p><p class="asis">${esc(returned.body)}</p><button type="button" class="btn" data-growth-action="studio-return-apply" data-draft="${esc(returned.id)}">核对后采用工作室文案</button><button type="button" class="btn ghost" data-growth-action="studio-return-discard" data-draft="${esc(returned.id)}">舍弃送回的文案</button></section>`:'';
   const savedPageWarning=bundle?.format==='image'?imagePageSetWarning(bundle.fields?.shots,(bundle.images||[]).map(i=>i.name).filter(n=>n.startsWith('page-'))):'';
   const savedAssets=bundle?`<section data-saved-production-assets><h4>已保存素材包</h4>${savedPageWarning?`<p class="acq-notice">${esc(savedPageWarning)}</p>`:''}<p class="meta">制作草稿 v${esc(bundle.version)} · ${esc(bundle.createdAt)}${bundle.version!==draft?.version||stale?' · 草稿或原稿已更新，请核对素材是否仍适用':''}</p><div class="production-page-grid">${bundle.images.map(image=>`<figure><img width="900" height="1200" src="${esc(assetUrl(image.name))}" alt="${esc(image.name==='cover.png'?'已保存封面':image.name)}"><figcaption><a class="btn ghost" href="${esc(assetUrl(image.name))}" download="${esc(image.name)}">下载 ${esc(image.name)}</a></figcaption></figure>`).join('')}</div>${bundle.images.some(image=>image.name==='cover.png')?'<button type="button" class="btn ghost" data-growth-action="cover-reuse">沿用已保存封面</button><p class="meta">封面文字和排版未变时，可沿用旧封面并保存到当前草稿。</p>':''}${mode==='image'&&bundle.format==='image'&&bundle.images.some(image=>image.name.startsWith('page-'))?'<button type="button" class="btn ghost" data-growth-action="pages-reuse">沿用已保存图文页</button><p class="meta">逐页内容未变时可原样沿用；请检查保存的图片，当前模板选择不会重新绘制旧图。</p>':''}<a class="btn ghost" href="${esc(assetUrl('bundle'))}" download>下载素材与脚本 ZIP</a></section>`:'';
   const topic=pack.topicSnapshot?.source;
   const lastEvidence=pack.productionFactEvidence?.[productionDraftKey(platform,index,live)];
   const evidenceView=topic?.problemId?`<details><summary>本篇问题与答案依据</summary><h4>${esc(topic.title)}</h4>${(topic.evidence||[]).map(e=>`<blockquote>${esc(e.quote)}<br><small>${esc(e.origin)}</small></blockquote>`).join('')}${(topic.answerEvidence||[]).map(e=>`<p>${esc(e.origin)} · ${esc(e.quote)}</p>`).join('')}</details>`:'';
-  const studioFields=Object.fromEntries(Object.keys(PRODUCTION_FIELDS).map(name=>[name,values[`production-${name}`] ?? draft?.fields?.[name] ?? defaults[name] ?? '']));
+  const savedPagesCurrent=bundle?.format==='image'&&bundle.version===draft?.version&&!stale&&!savedPageWarning&&bundle.fields?.shots===pageInput&&(bundle.fields?.pagePhotos||'')===photoSettings;
+  const previewPages=pagePreview.length||!savedPagesCurrent?pagePreview:bundle.images.filter(image=>image.name.startsWith('page-')).map((image,i)=>({url:assetUrl(image.name),number:i+1}));
   const previousReview=draft?.generationReview,reviewNotice=previousReview?.warnings?.length?`<details class="cm-notice" data-generation-review><summary>生成时的核对提示（${previousReview.warnings.length}）</summary><p class="meta">生成时的辅助意见，请按当前草稿核对。</p>${previousReview.warnings.map(w=>`<p>${esc(w)}</p>`).join('')}</details>`:'';
   return productionStudio({attributes:attrs(customerId,pack,platform,index), key:coverKey, platform, mode,
     job:values['production-job'] ?? draft?.job ?? contentJob(pack.topicSnapshot?.job), jobs:CONTENT_JOBS, playPackId:values['production-playPackId'] ?? draft?.playPackId ?? '', playPacks:[...CREATOR_PACKS,...(packSettings.custom||[])],version:draft?.version || 0, open:Boolean(returned)||productionOpened.has(coverKey), panel:productionViews.get(coverKey)||'script',
-    changed:Object.keys(values).some(name=>name.startsWith('production-')&&name!=='production-live'),
-    stale, review:review+evidenceView+comparisonEvidenceView(pack.productComparison,pack.comparisonStale)+'<div data-claim-controls>'+claimControls(savedProductionClaims(pack,productionDraftKey(platform,index,live),draft),studioFields,draft?.basisRevision,pack.productScope?[]:facts)+'</div>', fields:studioFields, previewCover,
-    script:`${reviewNotice}<div class="production-ai-actions"><button type="button" class="btn ghost" data-growth-action="production-generate">AI 生成脚本建议</button><button type="button" class="btn ghost" data-growth-action="production-outline">用正文填充脚本</button><button type="button" class="btn ghost" data-growth-action="production-title-ideas">AI 生成标题候选</button></div><div data-title-ideas aria-live="polite"></div><p class="meta">仅补充空白项；生成及事实核对会消耗模型额度，结果需人工确认。打法保存后用于后续生成，不改写已有草稿。</p><details class="production-generation-help"><summary>查看生成依据与使用说明</summary><p class="meta">生成会将业务资料、人设、打法、本批参考作品快照、原稿及当前制作输入发送给配置的文本模型，并另行调用模型核对事实；核对可能产生额外调用，建议仍需人工核实。</p></details>${productionFields}<details class="ui-info"><summary aria-label="直播统计口径" title="直播统计口径"><span aria-hidden="true">ⓘ</span></summary><div>直播字段仅在制作直播时填写；草稿不会自动生成事实。排期保存在本篇，人数由你手工记录；留存与进场需属于同一场次、同一统计人群，并明确留存时点；咨询与有效咨询请按相同去重口径统计。汇总数字不会自动创建联系人。</div></details>`,
-    cover:`${['cover','coverLayout'].map(productionField).join('')}<label>封面模板<select name="cover-template"><option value="ink" ${theme==='ink'?'selected':''}>深色</option><option value="paper" ${theme==='paper'?'selected':''}>浅色</option><option value="rose" ${theme==='rose'?'selected':''}>玫红</option></select></label><button type="button" class="btn ghost" data-growth-action="cover-download">下载文字封面 PNG</button><label>使用自己的封面背景图<input type="file" data-cover-background accept="image/png,image/jpeg,image/webp"></label><button type="button" class="btn ghost" data-growth-action="cover-photo">用这张图片制作封面</button><p class="meta">PNG / JPEG / WebP，最大 8 MB。本地居中裁切为竖版并叠加文字。</p>${mode==='article'?'':`<details data-photo-editor><summary>逐页实拍与标注</summary><label>添加业务实拍<input type="file" data-upload-page-photo accept="image/png,image/jpeg"></label><div data-photo-rows>${photoRows(pageInput,photoSettings,inventory,studioFields.imagePlan||'')}</div></details><button type="button" class="btn ghost" data-growth-action="image-pages">生成图文逐页模板</button><p class="meta">逐页内容每行生成一张图片，1–10 页，每页最多 90 字。请先删除不应出现在图片上的制作说明。</p><div class="production-page-grid" data-page-templates>${pagePreview.map(p=>`<figure><img width="900" height="1200" src="${esc(p.url)}" alt="第${p.number}页预览"><figcaption><a class="btn ghost" download="harta-page-${p.number}.png" href="${esc(p.url)}">下载第 ${p.number} 页</a></figcaption></figure>`).join('')}</div>`}<button type="button" class="btn ghost" data-growth-action="cover-ai" ${coverGenerating.has(coverKey)?'disabled':''}>AI 生成封面背景</button><p class="meta">封面文字与排版说明将发送给出图服务，请确认可外发。</p><button type="button" class="btn ghost" data-growth-action="assets-save">保存当前图片素材包</button><p class="meta">请先保存当前制作草稿。直播封面与图文 / 视频素材分别保存；同一图文草稿版本更新封面或图文页时会保留另一类素材。新草稿版本需要重新保存素材。</p>${savedAssets}`,
+    changed:Boolean(imageNotice)||Object.keys(values).some(name=>name.startsWith('production-')&&name!=='production-live'),
+    stale, review:review+evidenceView+comparisonEvidenceView(pack.productComparison,pack.comparisonStale)+'<div data-claim-controls>'+claimControls(savedProductionClaims(pack,productionDraftKey(platform,index,live),draft),studioFields,draft?.basisRevision,pack.productScope?[]:facts)+'</div>', fields:studioFields, previewCover, previewPages,
+    script:`${imageNotice?`<p class="cm-notice">${esc(imageNotice)}</p>`:''}${reviewNotice}<div class="production-ai-actions"><button type="button" class="btn ghost" data-growth-action="production-generate">AI 生成脚本建议</button><button type="button" class="btn ghost" data-growth-action="production-outline">用正文填充脚本</button><button type="button" class="btn ghost" data-growth-action="production-title-ideas">AI 生成标题候选</button></div><div data-title-ideas aria-live="polite"></div><p class="meta">仅补充空白项；生成及事实核对会消耗模型额度，结果需人工确认。打法保存后用于后续生成，不改写已有草稿。</p><details class="production-generation-help"><summary>查看生成依据与使用说明</summary><p class="meta">生成会将业务资料、人设、打法、本批参考作品快照、原稿及当前制作输入发送给配置的文本模型，并另行调用模型核对事实；核对可能产生额外调用，建议仍需人工核实。</p></details>${productionFields}<details class="ui-info"><summary aria-label="直播统计口径" title="直播统计口径"><span aria-hidden="true">ⓘ</span></summary><div>直播字段仅在制作直播时填写；草稿不会自动生成事实。排期保存在本篇，人数由你手工记录；留存与进场需属于同一场次、同一统计人群，并明确留存时点；咨询与有效咨询请按相同去重口径统计。汇总数字不会自动创建联系人。</div></details>`,
+    cover:`${['cover','coverLayout'].map(productionField).join('')}<label>封面模板<select name="cover-template"><option value="ink" ${theme==='ink'?'selected':''}>深色</option><option value="paper" ${theme==='paper'?'selected':''}>浅色</option><option value="rose" ${theme==='rose'?'selected':''}>玫红</option></select></label><button type="button" class="btn ghost" data-growth-action="cover-download">下载文字封面 PNG</button><label>使用自己的封面背景图<input type="file" data-cover-background accept="image/png,image/jpeg,image/webp"></label><button type="button" class="btn ghost" data-growth-action="cover-photo">用这张图片制作封面</button><p class="meta">PNG / JPEG / WebP，最大 8 MB。本地居中裁切为竖版并叠加文字。</p>${mode==='article'?'':`<details data-photo-editor><summary>逐页实拍与标注</summary><label>添加业务实拍<input type="file" data-upload-page-photo accept="image/png,image/jpeg"></label><div data-photo-rows>${photoRows(pageInput,photoSettings,inventory,studioFields.imagePlan||'')}</div></details><button type="button" class="btn ghost" data-growth-action="image-pages">生成图文逐页模板</button><p class="meta">每行一页，最多 10 页，每页 90 字以内。画面建议不上图。</p><div class="production-page-grid" data-page-templates>${pagePreview.map(p=>`<figure><img width="900" height="1200" src="${esc(p.url)}" alt="第${p.number}页预览"><figcaption><a class="btn ghost" download="harta-page-${p.number}.png" href="${esc(p.url)}">下载第 ${p.number} 页</a></figcaption></figure>`).join('')}</div>`}<button type="button" class="btn ghost" data-growth-action="cover-ai" ${coverGenerating.has(coverKey)?'disabled':''}>AI 生成封面背景</button><p class="meta">封面文字与排版说明将发送给出图服务，请确认可外发。</p><button type="button" class="btn ghost" data-growth-action="assets-save">保存当前图片素材包</button><p class="meta">请先保存当前制作草稿。直播封面与图文 / 视频素材分别保存；同一图文草稿版本更新封面或图文页时会保留另一类素材。新草稿版本需要重新保存素材。</p>${savedAssets}`,
     delivery:`<pre class="asis" data-shooting-guide ${mode!=='video'?'hidden':''}>${esc(shootingGuide(studioFields,inventory,pack.workReferences))}</pre><button type="button" class="btn ghost" data-growth-action="production-check">检查完整度</button><button type="button" class="btn ghost" data-growth-action="production-craft-review">AI 内容诊断</button><button type="button" class="btn ghost" data-growth-action="production-fact-review">AI 核对事实依据</button><details><summary>Harta 内容方法</summary><p class="meta">从读者处境找到切口，用可信依据兑现内容，再选择符合目标的自然行动；发布后按同口径数据验证假设。每条改稿可以单独采用到制作草稿，也可以撤回。</p></details><div data-production-craft-review data-review="${esc(craft?.id)}" role="status">${craftControls(craft,studioFields,mode,pack.workReferences)}</div><p class="meta">会将当前制作内容与业务资料发送给文本模型核对；结果是辅助意见，需人工确认。</p><div data-production-fact-review role="status">${reviewedExcerpts(lastEvidence?.excerpts,lastEvidence?.at)}</div>${draft && !draft.live ? `<label class="cm-check"><input type="checkbox" data-production-record-play>我确认按本篇所选打法制作，并将它记录到这次作品版本供复盘</label><p class="meta">选中前请明确选择并保存本篇打法；记录是人工确认，不代表效果由打法造成。</p><button type="button" class="btn ghost" data-growth-action="production-apply" data-version="${draft.version}">将已保存草稿采用为作品文案</button>` : ''}<button type="button" class="btn ghost" data-growth-action="production-download">下载脚本</button>${mode==='article'?'<p class="meta">长文可下载后复制到公众号编辑器；不会自动发布。</p>':`<button type="button" class="btn ghost" data-growth-action="production-to-studio">打开素材编辑</button><p class="meta">带入已保存文案、制作说明及图文素材；视频需另行上传。不会自动发布。</p>`}`
   });
 }
-export function renderPostGrowth(customerId, pack, platform, index, accounts = [], publications = [], leads = [], outcomeOnly = false, customerGoal = '', signals = [], works = null) {
+export function renderPostGrowth(customerId, pack, platform, index, accounts = [], publications = [], leads = [], outcomeOnly = false, customerGoal = '', signals = [], works = null, customer = {}) {
   const values = postInputs.get(JSON.stringify([customerId,pack.id,platform,String(index)])) || {};
   const field = (name,label,type='text') => input(name,label,values[name] || '',type);
   const hasOutcomeDraft = Object.keys(values).some(name => name !== 'rewrite-instruction' && !name.startsWith('production-') && name !== 'cover-template');
@@ -217,12 +254,15 @@ export function renderPostGrowth(customerId, pack, platform, index, accounts = [
   const candidateGoal = selectedPublication?.goal || pack.origin?.goal || customerGoal || 'leads';
   const goal = Object.hasOwn(GROWTH_GOALS,candidateGoal) ? candidateGoal : 'leads';
   const primaryMetrics=GROWTH_GOALS[goal]?.metrics || [GROWTH_GOALS[goal]?.metric||'qualifiedLeads'];
-  const linkedCounts = id => publicationAttributionCounts(id,customerId,leads,signals,works);
+  const linkedCounts = id => publicationAttributionCounts(id,customerId,leads,signals,works,published.find(p=>p.id===id)?.publishedAt||'');
   const rows = (pack.outcomes?.[key] || []).filter(isRealEvidence), row = rows[0], assessment = outcomeAssessment(row?.goal || goal, row);
   const references=pack.workReferences || [], currentContent=packAsSent(pack).shells?.[platform]?.[index] || {}, overlaps=referenceOverlaps(currentContent,references);
   const referenceInfo=references.length?`<details class="content-brief"><summary>查看本批参考来源${overlaps.length?' · 有文字重合提醒':''}</summary><p class="meta">参考仅供研究结构与选题，不代表业务事实；重合检查只提示，不代替人工核对。</p>${references.map(r=>{let href='';try{const u=new URL(r.url);if(['http:','https:'].includes(u.protocol))href=u.href;}catch{}return `<p>${esc(r.platform || '')} · ${href?`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(r.title || '参考作品')} ↗</a>`:esc(r.title || '参考作品（无可用链接）')}</p>`;}).join('')}${overlaps.map(r=>`<p>与「${esc(r.title)}」存在连续相同文字「${esc(r.excerpt)}」，请核对并改写。</p>`).join('')}</details>`:'';
   const rewriteDraft = pack.rewriteDrafts?.[key], versions = pack.postVersions?.[key] || [];
-  const rewrite = outcomeOnly ? '' : `<details ${rewriteDraft || values['rewrite-instruction'] ? 'open' : ''}><summary>帮我改一下</summary><div class="acts rewrite-shortcuts">${[['更吸引人','把标题和开头写得更具体、更有吸引力，正文兑现标题，不编造事实。'],['更像真人说话','改成自然口语，减少套话，保留事实和关键信息。'],['再短一点','删掉重复和空泛表达，保留关键信息与平台必需字段。']].map(([label,instruction])=>`<button type="button" class="btn ghost" data-growth-action="rewrite" data-instruction="${esc(instruction)}">${label}</button>`).join('')}</div><label>也可以直接告诉我怎么改<textarea name="rewrite-instruction" rows="2" maxlength="2000" placeholder="例如：开头更具体，保留正文里的核对方法；减少泛泛介绍。">${esc(values['rewrite-instruction'] || '')}</textarea></label><button type="button" class="btn ghost" data-growth-action="rewrite">按我的要求修改</button><p class="meta">原版本会保留。</p>
+  const shortcuts = [['更吸引人','把标题和开头写得更具体、更有吸引力，正文兑现标题，不编造事实。'],['更像真人说话','改成自然口语，减少套话，保留事实和关键信息。'],['再短一点','删掉重复和空泛表达，保留关键信息与平台必需字段。']];
+  if (customer.creatorProfile?.fields?.voice || customer.creationStandards?.preferences)
+    shortcuts.push(['按我的语气','参考我已采用的表达习惯和写作偏好，调整称呼、句式和节奏。保留原有事实与适用条件，不硬加口头禅或虚构经历。']);
+  const rewrite = outcomeOnly ? '' : `<details ${rewriteDraft || values['rewrite-instruction'] ? 'open' : ''}><summary>帮我改一下</summary><div class="acts rewrite-shortcuts">${shortcuts.map(([label,instruction])=>`<button type="button" class="btn ghost" data-growth-action="rewrite" data-instruction="${esc(instruction)}">${label}</button>`).join('')}</div><label>也可以直接告诉我怎么改<textarea name="rewrite-instruction" rows="2" maxlength="2000" placeholder="例如：开头更具体，保留正文里的核对方法；减少泛泛介绍。">${esc(values['rewrite-instruction'] || '')}</textarea></label><button type="button" class="btn ghost" data-growth-action="rewrite">按我的要求修改</button><p class="meta">原版本会保留。</p>
   ${rewriteDraft ? `<div class="rewrite-preview"><h4>改好了，看看这个版本</h4>${Object.entries(rewriteDraft.candidate.content).map(([k,v])=>`<p><b>${esc(FIELD_LABELS[k] || k)}</b></p><p class="asis">${esc(v)}</p>`).join('')}<button type="button" class="btn" data-growth-action="apply" data-draft="${esc(rewriteDraft.id)}">采用这个版本</button></div>` : ''}
   ${versions.length ? `<details><summary>历史版本（${versions.length}）</summary>${versions.map(v=>`<div><p>${esc(v.at)}</p><p class="asis">${esc(Object.values(v.content || {}).join('\n\n'))}</p><button type="button" class="textish" data-growth-action="restore" data-version="${esc(v.id)}">恢复此版本</button></div>`).join('')}</details>` : ''}</details>`;
   return `<div class="post-growth" ${attrs(customerId, pack, platform, index)}>${referenceInfo}${rewrite}<details class="post-advanced" ${hasOutcomeDraft ? 'open' : ''}><summary>更多选项</summary>  ${execution?.growth ? `<details class="content-brief"><summary>查看生成说明</summary>${pack.creatorPacks?.[index] ? `<p>创作参考：${esc(pack.creatorPacks[index].name)} v${esc(pack.creatorPacks[index].version)}</p>` : ''}${Object.entries(GROWTH_BRIEF_LABELS).map(([k,l])=>`<p><b>${l}：</b>${esc(execution.growth[k])}</p>`).join('')}<p class="meta">本批结果条件：${esc(pack.origin?.criteria || '尚未定义具体达标条件')}。这是待验证的计划，尚非已取得的效果。</p></details>` : ''}
@@ -230,8 +270,8 @@ export function renderPostGrowth(customerId, pack, platform, index, accounts = [
   ${row ? `<p class="meta">${esc(row.start)} 至 ${esc(row.end)} · 来源：${esc(row.source)} · ${row.publicationId?'已关联发布记录':'未关联发布记录'}${metricSourceText(row,METRICS)?`<br>指标来源：${esc(metricSourceText(row,METRICS))}`:''}<br>口径：${esc(row.criteria || '未填写')}<br>基线说明：${esc(row.baselineNote || '无')}${row.baselineViews != null ? `<br>阅读 / 播放基线：${row.baselineViews}；${esc(row.baselineViewsNote || '无说明')}` : ''}<br>${Object.entries(row.metrics).map(([k,v])=>`${esc(METRICS[k])}：${v}`).join(' · ')}</p>` : ''}
   ${interactionReview(row).map(note=>`<p class="meta">${esc(note)}</p>`).join('')}
   ${assessment.suggestion ? `<p>${esc(assessment.suggestion)}</p><button type="button" class="textish" data-growth-action="suggest" data-suggestion="${esc(assessment.suggestion)}">放入调整方向，编辑后保存</button><button type="button" class="textish" data-growth-action="adopt-memory" data-outcome="${esc(row.id)}">采用为复盘记忆</button>` : ''}
-  <form data-outcome-form data-outcome-goal="${esc(goal)}">${row?'<button type="button" class="btn ghost" data-growth-action="carry-outcome">沿用上次记录</button><p class="meta">只填空白项；请先选择与上次相同的发布记录和账号，再核对统计日期、来源及口径。</p>':''}<input type="hidden" name="outcomeGoal" value="${esc(goal)}"><input type="hidden" name="baselineMetric" value="${esc(GROWTH_GOALS[goal].metric)}"><p class="meta">当前复盘目标：${esc(GROWTH_GOALS[goal].label)}${selectedPublication ? '（按发布时目标）' : '（按当前作品目标）'}。填写实际结果，未知留空；重叠统计不累加。平台完播率按后台百分数填写，与完整播放次数 / 播放的手工比值分别保存，比较前请核对口径。</p><label>关联已登记发布（选填）<select name="publicationId"><option value="">未关联，仅记录当前文案</option>${published.map(p=>`<option value="${esc(p.id)}" ${values.publicationId===p.id?'selected':''}>${esc(p.accountName || '未命名账号')} · ${esc(String(p.publishedAt || '').slice(0,10))} · ${esc(p.content?.title || '未命名内容')}</option>`).join('')}</select></label><label>发布账号（选填）<select name="accountId"><option value="">未知，不纳入账号对照</option>${accounts.filter(a=>isRealEvidence(a) && a.customerId===customerId && a.platform===platform).map(a=>`<option value="${esc(a.id)}" ${values.accountId===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label><div class="growth-fields">${field('start','统计开始','date')}${field('end','统计结束','date')}${Object.entries(METRICS).filter(([k])=>primaryMetrics.includes(k)).map(([k,l])=>field(k,l,'number')).join('')}</div><details><summary>补充其他效果指标（选填）</summary><div class="growth-fields">${Object.entries(METRICS).filter(([k])=>!primaryMetrics.includes(k)).map(([k,l])=>field(k,l,'number')).join('')}</div></details>${field('source','数据来源（后台文件名 / 核对记录）')}${field('criteria','有效客资、去重或订单归因口径')}${field('baseline',`同口径基线：${METRICS[GROWTH_GOALS[goal]?.metric || 'qualifiedLeads']}`,'number')}${field('baselineNote','基线来源、相同平台与统计窗口')}${goal==='reach_leads' ? `${field('baselineViews','阅读 / 播放同口径基线（选填）','number')}${field('baselineViewsNote','阅读 / 播放基线来源、相同平台与统计窗口')}` : ''}${field('note','备注（投流、发布时间等差异）')}<button class="btn" type="submit">保存记录</button></form>
-  ${rows.length ? `<details><summary>查看 ${rows.length} 次记录</summary>${rows.map(r=>`<p>${esc(r.start)} 至 ${esc(r.end)} · ${esc(r.source)} · ${esc(r.accountName || '账号未知')} · ${r.publicationId?'已关联发布记录':'未关联发布记录'}${r.publicationId ? ` · 累计已登记咨询 ${linkedCounts(r.publicationId).messages} 条 / ${linkedCounts(r.publicationId).contacts} 个联系人记录${linkedCounts(r.publicationId).comments?`；另有已关联评论 ${linkedCounts(r.publicationId).comments} 条 / ${linkedCounts(r.publicationId).commentContacts} 个联系人记录（与咨询可能重叠）`:''}` : ''}<br>${Object.entries(r.metrics).map(([k,v])=>`${esc(METRICS[k])}：${v}`).join(' · ')}<br><span class="meta">保存于 ${esc(r.recordedAt)}；${esc(r.note)}</span></p><details><summary>当时关联的文案</summary><p class="asis">${esc(Object.values(r.content || {}).join('\n\n'))}</p></details>`).join('')}</details>` : ''}
+  <form data-outcome-form data-outcome-goal="${esc(goal)}">${row?'<button type="button" class="btn ghost" data-growth-action="carry-outcome">沿用上次记录</button><p class="meta">只填空白项；请先选择与上次相同的发布记录和账号，再核对统计日期、来源及口径。</p>':''}<input type="hidden" name="outcomeGoal" value="${esc(goal)}"><input type="hidden" name="baselineMetric" value="${esc(GROWTH_GOALS[goal].metric)}"><p class="meta">当前复盘目标：${esc(GROWTH_GOALS[goal].label)}${selectedPublication ? '（按发布时目标）' : '（按当前作品目标）'}。填写实际结果，未知留空；重叠统计不累加。平台完播率按后台百分数填写，与完整播放次数 / 播放的手工比值分别保存，比较前请核对口径。</p><label>关联已登记发布（选填）<select name="publicationId"><option value="">未关联，仅记录当前文案</option>${published.map(p=>`<option value="${esc(p.id)}" ${values.publicationId===p.id?'selected':''}>${esc(p.accountName || '未命名账号')} · ${esc(String(p.publishedAt || '').slice(0,10))} · ${esc(p.content?.title || '未命名内容')}</option>`).join('')}</select></label><label>发布账号（选填）<select name="accountId"><option value="">未知，不纳入账号对照</option>${accounts.filter(a=>isRealEvidence(a) && a.customerId===customerId && a.platform===platform).map(a=>`<option value="${esc(a.id)}" ${values.accountId===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label><div class="growth-fields">${field('start','统计开始','date')}${field('end','统计结束','date')}${Object.entries(METRICS).filter(([k])=>primaryMetrics.includes(k)).map(([k,l])=>field(k,l,'number')).join('')}</div><details><summary>补充其他效果指标（选填）</summary><div class="growth-fields">${Object.entries(METRICS).filter(([k])=>!primaryMetrics.includes(k)).map(([k,l])=>field(k,l,'number')).join('')}</div></details>${field('source','数据来源（后台文件名 / 核对记录）')}${outcomeContextFields(esc,values)}${field('criteria','有效客资、去重或订单归因口径')}${field('baseline',`同口径基线：${METRICS[GROWTH_GOALS[goal]?.metric || 'qualifiedLeads']}`,'number')}${field('baselineNote','基线来源、相同平台与统计窗口')}${goal==='reach_leads' ? `${field('baselineViews','阅读 / 播放同口径基线（选填）','number')}${field('baselineViewsNote','阅读 / 播放基线来源、相同平台与统计窗口')}` : ''}${field('note','备注（投流、发布时间等差异）')}<button class="btn" type="submit">保存记录</button></form>
+  ${rows.length ? `<details><summary>查看 ${rows.length} 次记录</summary>${rows.map(r=>`<p>${esc(r.start)} 至 ${esc(r.end)} · ${esc(r.source)} · ${esc(reviewContextText(r))} · ${esc(r.accountName || '账号未知')} · ${r.publicationId?'已关联发布记录':'未关联发布记录'}${r.publicationId ? ` · 累计已登记咨询 ${linkedCounts(r.publicationId).messages} 条 / ${linkedCounts(r.publicationId).contacts} 个联系人记录${linkedCounts(r.publicationId).comments?`；另有已关联评论 ${linkedCounts(r.publicationId).comments} 条 / ${linkedCounts(r.publicationId).commentContacts} 个联系人记录（与咨询可能重叠）`:''}` : ''}<br>${Object.entries(r.metrics).map(([k,v])=>`${esc(METRICS[k])}：${v}`).join(' · ')}<br><span class="meta">保存于 ${esc(r.recordedAt)}；${esc(r.note)}</span></p><details><summary>当时关联的文案</summary><p class="asis">${esc(Object.values(r.content || {}).join('\n\n'))}</p></details>`).join('')}</details>` : ''}
   <div class="acts"><button class="textish" type="button" data-growth-action="template">下载本批效果导入模板</button><button class="textish" type="button" data-growth-action="export">导出本批效果记录</button><label class="textish">导入填写后的 JSON<input type="file" data-outcome-import accept=".json,application/json"></label></div></details>
 </details><p class="meta" data-growth-status role="status"></p></div>`;
 }
@@ -245,6 +285,17 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
     if(event.target.open)productionOpened.add(key);else productionOpened.delete(key);
   },true);
   document.addEventListener('click', event => {
+    const thumb=event.target.closest?.('[data-full-image]')?.querySelector('img');
+    if(thumb){
+      const dialog=document.createElement('dialog'),close=document.createElement('button');
+      dialog.className='production-image-zoom';dialog.setAttribute('aria-label',thumb.alt);
+      close.type='button';close.setAttribute('aria-label','关闭预览');
+      const image=new Image();image.src=thumb.src;image.alt=thumb.alt;
+      close.append(image);dialog.append(close);document.body.append(dialog);
+      dialog.addEventListener('click',()=>dialog.close());
+      dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+      dialog.showModal();return;
+    }
     const tab=event.target.closest?.('[data-production-tab]');if(!tab)return;
     const box=tab.closest('[data-production-mode]');productionViews.set(inputKey(box),tab.dataset.productionTab);showProductionPanel(box,tab.dataset.productionTab);
   });
@@ -286,6 +337,7 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
     if(field.matches?.('[data-cover-background]')) {
       const box=field.closest('[data-growth-customer]'),key=box&&inputKey(box),cover=key&&generatedCovers.get(key);
       if(cover){generatedCovers.delete(key);const preview=box.querySelector('[data-ai-cover-preview]'),link=box.querySelector('[data-ai-cover-download]');if(preview){preview.hidden=true;preview.removeAttribute('src');}if(link){link.hidden=true;link.removeAttribute('href');}}
+      if(box)refreshStrip(box);
       if(box)box.querySelector('[data-production-status]').textContent=field.files?.length?'背景图片已选择，请制作封面。':'未选择背景图片。';
       return;
     }
@@ -392,10 +444,33 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
     if(action==='carry-outcome') {
       try{const form=button.closest('[data-outcome-form]'),c=getWorkspace().customers.find(c=>c.id===data.customerId),pack=[...(c?.drops||[]),...(c?.packs||[])].find(p=>p.id===data.packId),snapshot=pack?.outcomes?.[`${data.platform}|${data.index}`]?.find(isRealEvidence);if(snapshot && !snapshot.publicationId && JSON.stringify(snapshot.content||{})!==JSON.stringify(packAsSent(pack).shells?.[data.platform]?.[data.index]||{}))throw new Error('原作品文案已变化，请重新核对并手工填写');const values=carryOutcome(snapshot,Object.fromEntries(new FormData(form)),{checkPublication:true});for(const [name,value] of Object.entries(values)){const el=form.elements.namedItem(name);if(el){el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));}}box.querySelector('[data-growth-status]').textContent='已填入空白项，请核对日期、来源和口径后保存。';}catch(error){toast(error.message);}return;
     }
-    if(action==='image-pages') {
+    const claimKey=inputKey(box)+'|'+(value('production-live')==='live'?'live':'post');
+    const claimState=()=>{
+      const owner=getWorkspace().customers.find(c=>c.id===data.customerId);
+      const p=[...(owner?.drops||[]),...(owner?.packs||[])].find(p=>p.id===data.packId);
+      const live=value('production-live')==='live',key=productionDraftKey(data.platform,data.index,live),d=productionDraft(p,data.platform,data.index,live);
+      const fields=Object.fromEntries(Object.keys(PRODUCTION_FIELDS).map(k=>[k,value('production-'+k)]));
+      const cached=recentClaims.get(claimKey);
+      const claims=[...new Map([...(cached?.claims||[]),...savedProductionClaims(p||{},key,d)].map(c=>[c.id,c])).values()];
+      return {claims,fields,d,comparison:p?.productComparison,basis:cached?.basis||d?.basisRevision,facts:p?.productScope?[]:owner?.factCards};
+    };
+    if(['image-pages','cover-ai','cover-photo','cover-download'].includes(action)){
+      const state=claimState(),field=action==='image-pages'?'shots':'cover';
+      const flagged=openProductionClaims(state.claims,state.fields,state.basis).find(c=>c.field===field);
+      if(flagged){
+        box.querySelector('[data-production-status]').textContent='请先处理已标出的经营承诺「'+flagged.quote+'」';
+        return;
+      }
+    }
+    if(action==='image-pages'||(action==='production-check'&&value('production-live')==='image')) {
+      const checking=action==='production-check',fields=productionValues(box);
+      const owner=getWorkspace().customers.find(c=>c.id===data.customerId);
+      const checks=checking?productionIssues(fields,false,data.platform,owner?.creationStandards,'image',referenceList(data.customerId,data.packId)):[];
       if(value('production-live')!=='image'){toast('请先把制作类型设为图文');return;}
       try {
         const raw=value('production-shots'),theme=value('cover-template'),settings=value('production-pagePhotos'),key=inputKey(box),grid=box.querySelector('[data-page-templates]');
+        const issues=checking?[...new Set(checks)]:imageDraftIssues({shots:raw,pagePhotos:settings});
+        if(issues.length)throw new Error(issues.join('。'));
         const photos=await Promise.all(pagePhotos(settings).map(async row=>{
           if(!row)return null;
           const image=new Image();image.src='/api/production-photo?'+new URLSearchParams({customerId:data.customerId,assetId:row.id});
@@ -403,9 +478,20 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
           return {...row,image};
         }));
         if(!box.isConnected||settings!==value('production-pagePhotos')||raw!==value('production-shots')||theme!==value('cover-template')||value('production-live')!=='image')throw new Error('制作内容已变化，请重新生成');
+        if(checking&&JSON.stringify(fields)!==JSON.stringify(productionValues(box)))throw new Error('内容已变化，请重新检查');
         const pages=makeImagePages(raw,theme,undefined,photos);
+        if(checking){
+          const cover=box.querySelector('[data-ai-cover-preview]');
+          const preview=cover.hidden?makeCover(fields.cover,theme):cover.src;
+          const currentPages=generatedPages.get(key);
+          const show=currentPages?.input===JSON.stringify([raw,theme,settings])?currentPages.pages:pages;
+          box.querySelector('[data-image-strip]').innerHTML=imageStrip(preview,show);
+          const hints=imageQualityHints(fields);
+          box.querySelector('[data-production-status]').textContent=['已试排封面与 '+pages.length+' 页，点击缩略图核对。',...hints].join(' ');
+          return;
+        }
         generatedPages.set(key,{input:JSON.stringify([raw,theme,settings]),pages});while(generatedPages.size>5)generatedPages.delete(generatedPages.keys().next().value);
-        showProductionPages(grid,pages);
+        showProductionPages(grid,pages);refreshStrip(box,pages);
         box.querySelector('[data-production-status]').textContent=`已生成 ${pages.length} 页模板，请逐页核对文字与画面后下载。`;
       } catch(error){box.querySelector('[data-production-status]').textContent=error.message;toast(error.message);}
       return;
@@ -428,7 +514,7 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
         const pages=await Promise.all(names.map(async (name,i)=>{const query=new URLSearchParams({...data,index:String(data.index),bundleId:bundle.id,name}),response=await fetch('/api/production-assets?'+query);if(!response.ok)throw new Error('读取图文页失败，请刷新后重试');const blob=await response.blob(),url=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('读取图文页失败'));reader.readAsDataURL(blob);});if(typeof url!=='string'||!url.startsWith('data:image/png;base64,'))throw new Error('已保存图文页格式不正确');return {number:i+1,url};}));
         const latest=findPack();if(!box.isConnected || value('production-live')!=='image' || value('production-shots')!==raw || value('cover-template')!==theme || value('production-pagePhotos')!==settings || latest?.productionAssets?.[`${data.platform}|${data.index}`]?.id!==bundle.id || !latest || JSON.stringify(packAsSent(latest).shells?.[data.platform]?.[data.index])!==source)throw new Error('读取期间草稿或素材已变化，请重新核对');
         generatedPages.set(key,{input:JSON.stringify([raw,theme,settings]),pages});while(generatedPages.size>5)generatedPages.delete(generatedPages.keys().next().value);
-        showProductionPages(box.querySelector('[data-page-templates]'),pages);target.textContent='已沿用原图文页，请逐页核对后保存到当前素材包。';
+        showProductionPages(box.querySelector('[data-page-templates]'),pages);refreshStrip(box,pages);target.textContent='已沿用原图文页，请逐页核对后保存到当前素材包。';
       }catch(error){if(box.isConnected)target.textContent=error.message;toast(error.message);}finally{button.disabled=false;}return;
     }
     if(action==='cover-reuse') {
@@ -447,7 +533,7 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
         const latest=findPack();if(!box.isConnected || value('production-live')!==mode || value('production-cover').trim()!==line || value('production-coverLayout').trim()!==layout || findBundle(latest)?.id!==bundle.id || !latest || JSON.stringify(packAsSent(latest).shells?.[data.platform]?.[data.index])!==source)throw new Error('读取期间草稿或素材已变化，请重新核对');
         if(typeof url!=='string'||!url.startsWith('data:image/png;base64,'))throw new Error('已保存封面格式不正确');
         generatedCovers.set(key,{line,layout,source,url});while(generatedCovers.size>10)generatedCovers.delete(generatedCovers.keys().next().value);
-        const preview=box.querySelector('[data-ai-cover-preview]'),link=box.querySelector('[data-ai-cover-download]');preview.src=url;preview.hidden=false;link.href=url;link.hidden=false;
+        const preview=box.querySelector('[data-ai-cover-preview]'),link=box.querySelector('[data-ai-cover-download]');preview.src=url;preview.hidden=false;link.href=url;link.hidden=false;refreshStrip(box);
         target.textContent='已沿用封面，请核对后保存到当前素材包。';
       }catch(error){if(box.isConnected)target.textContent=error.message;toast(error.message);}finally{button.disabled=false;}return;
     }
@@ -487,7 +573,7 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
         const latest=getWorkspace().customers.find(c=>c.id===data.customerId),latestPack=[...(latest?.drops||[]),...(latest?.packs||[])].find(p=>p.id===data.packId),latestDraft=latestPack?.productionDrafts?.[`${data.platform}|${data.index}`];
         if(latestDraft?.version!==draft.version || JSON.stringify(latestDraft?.sourceContent)!==JSON.stringify(packAsSent(latestPack).shells?.[data.platform]?.[data.index]) || !box.isConnected || value('production-live')!==mode || Object.keys(PRODUCTION_FIELDS).some(k=>value(`production-${k}`).trim()!==(draft.fields[k] || '').trim()))throw new Error('准备期间草稿或原稿已变化，请重新打开作品');
         const {openStudioWithProduction}=await import('./openfind-workbench.js');
-        if(openStudioWithProduction({customerId:data.customerId,seed:{title:draft.fields.title||'',body:draft.fields.script||'',productionNotes:productionDocument(draft.fields,mode,data.platform,inventories(data.customerId),referenceList(data.customerId,data.packId),pack.productComparison),platform:studioPlatform,kind:mode,images,hartaSource}}))toast(bundle && bundle.version!==draft.version?'旧素材包未带入，请在工作室重新添加图片':'正在打开作品草稿，请添加素材并保存');
+        if(openStudioWithProduction({customerId:data.customerId,seed:{title:draft.fields.title||'',body:(mode==='video'?draft.sourceContent.caption:draft.fields.script)||'',productionShots:mode==='video'?draft.fields.shots:undefined,productionNotes:productionDocument(draft.fields,mode,data.platform,inventories(data.customerId),referenceList(data.customerId,data.packId),pack.productComparison),platform:studioPlatform,kind:mode,images,hartaSource}}))toast(bundle && bundle.version!==draft.version?'旧素材包未带入，请在工作室重新添加图片':'正在打开作品草稿，请添加素材并保存');
       }catch(error){if(box.isConnected)target.textContent=error.message;toast(error.message);}finally{button.disabled=false;}
       return;
     }
@@ -541,16 +627,6 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
       }catch(error){toast(error.message);}finally{button.disabled=false;}
       return;
     }
-    const claimKey=inputKey(box)+'|'+(value('production-live')==='live'?'live':'post');
-    const claimState=()=>{
-      const owner=getWorkspace().customers.find(c=>c.id===data.customerId);
-      const p=[...(owner?.drops||[]),...(owner?.packs||[])].find(p=>p.id===data.packId);
-      const live=value('production-live')==='live',key=productionDraftKey(data.platform,data.index,live),d=productionDraft(p,data.platform,data.index,live);
-      const fields=Object.fromEntries(Object.keys(PRODUCTION_FIELDS).map(k=>[k,value('production-'+k)]));
-      const cached=recentClaims.get(claimKey);
-      const claims=[...new Map([...(cached?.claims||[]),...savedProductionClaims(p||{},key,d)].map(c=>[c.id,c])).values()];
-      return {claims,fields,d,comparison:p?.productComparison,basis:cached?.basis||d?.basisRevision,facts:p?.productScope?[]:owner?.factCards};
-    };
     if(action.startsWith('claim-')){
       const row=button.closest('[data-production-claim]'),state=claimState(),claim=openProductionClaims(state.claims,state.fields,state.basis,state.facts).find(c=>c.id===row?.dataset.productionClaim);
       if(!claim)return;
@@ -606,17 +682,15 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
         const w=image.naturalWidth,h=image.naturalHeight;
         if(!w||!h||w*h>25_000_000)throw new Error('图片尺寸无效或超过 2500 万像素');
         const current=findPack();if(!box.isConnected || fileInput.files?.[0]!==file || value('production-live')!==mode || value('production-cover').trim()!==line || !current || JSON.stringify(packAsSent(current).shells?.[data.platform]?.[data.index])!==source)throw new Error('制作期间图片、文字、类型或原稿已变更，请重新制作');
-        const canvas=document.createElement('canvas');canvas.width=900;canvas.height=1200;const context=canvas.getContext('2d');if(!context)throw new Error('浏览器无法制作封面');
-        const scale=Math.max(900/w,1200/h),drawWidth=w*scale,drawHeight=h*scale;context.drawImage(image,(900-drawWidth)/2,(1200-drawHeight)/2,drawWidth,drawHeight);
-        context.fillStyle='rgba(0,0,0,.64)';context.fillRect(0,740,900,460);context.fillStyle='#fff';context.font='bold 70px sans-serif';context.textBaseline='middle';const chars=Array.from(line),lines=[];while(chars.length)lines.push(chars.splice(0,7).join(''));lines.forEach((text,i)=>context.fillText(text,60,970+(i-(lines.length-1)/2)*95,780));
-        const url=canvas.toDataURL('image/png');generatedCovers.set(key,{line,source,url,kind:'local-photo'});while(generatedCovers.size>10)generatedCovers.delete(generatedCovers.keys().next().value);
-        const preview=box.querySelector('[data-ai-cover-preview]'),link=box.querySelector('[data-ai-cover-download]');preview.src=url;preview.hidden=false;link.href=url;link.hidden=false;target.textContent='图片封面已制作，请核对裁切和文字后保存素材包。';
+        const url=makeCover(line,'ink',image);generatedCovers.set(key,{line,source,url,kind:'local-photo'});while(generatedCovers.size>10)generatedCovers.delete(generatedCovers.keys().next().value);
+        const preview=box.querySelector('[data-ai-cover-preview]'),link=box.querySelector('[data-ai-cover-download]');preview.src=url;preview.hidden=false;link.href=url;link.hidden=false;refreshStrip(box);target.textContent='图片封面已制作，请核对裁切和文字后保存素材包。';
       }catch(error){target.textContent=error.message||'图片读取失败，请更换图片';toast(target.textContent);}finally{button.disabled=false;}
       return;
     }
     if (action === 'cover-ai') {
       const line=value('production-cover').trim(), layout=value('production-coverLayout').trim(), key=inputKey(box), target=box.querySelector('[data-production-status]');
       if(!line || Array.from(line).length>28){toast('请填写 1 至 28 个字的封面文字');return;}
+      const [issue]=imageDraftIssues({cover:line});if(issue){toast(issue);return;}
       if(layout.length>2000){toast('封面排版说明需为2000字以内的文字');return;}
       const findPack=()=>{const c=getWorkspace().customers.find(c=>c.id===data.customerId);return [...(c?.drops||[]),...(c?.packs||[])].find(p=>p.id===data.packId);};
       const startPack=findPack(), source=JSON.stringify(startPack && packAsSent(startPack).shells?.[data.platform]?.[data.index]);
@@ -633,11 +707,10 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
         };
         assertCurrent();
         if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(result.image || ''))throw new Error('出图结果格式不正确');
-        const image=new Image();image.src=result.image;await image.decode();const canvas=document.createElement('canvas');canvas.width=900;canvas.height=1200;const c=canvas.getContext('2d');if(!c)throw new Error('浏览器无法制作封面');
-        c.drawImage(image,0,0,900,1200);c.fillStyle='rgba(0,0,0,.64)';c.fillRect(0,740,900,460);c.fillStyle='#fff';c.font='bold 70px sans-serif';c.textBaseline='middle';const chars=Array.from(line),lines=[];while(chars.length)lines.push(chars.splice(0,7).join(''));lines.forEach((text,i)=>c.fillText(text,60,970+(i-(lines.length-1)/2)*95,780));
-        assertCurrent();const url=canvas.toDataURL('image/png');generatedCovers.set(key,{line,layout,source,url});while(generatedCovers.size>10)generatedCovers.delete(generatedCovers.keys().next().value);
+        const image=new Image();image.src=result.image;await image.decode();assertCurrent();
+        const url=makeCover(line,'ink',image);generatedCovers.set(key,{line,layout,source,url});while(generatedCovers.size>10)generatedCovers.delete(generatedCovers.keys().next().value);
         const liveBox=[...document.querySelectorAll('[data-growth-pack]')].find(el=>inputKey(el)===key && el.querySelector('[name="production-cover"]'));
-        if(liveBox && liveBox.querySelector('[name="production-cover"]').value.trim()===line){const preview=liveBox.querySelector('[data-ai-cover-preview]'),link=liveBox.querySelector('[data-ai-cover-download]');preview.src=url;preview.hidden=false;link.href=url;link.hidden=false;liveBox.querySelector('[data-production-status]').textContent='封面已生成，请核对图片和文字后下载。';}
+        if(liveBox && liveBox.querySelector('[name="production-cover"]').value.trim()===line){const preview=liveBox.querySelector('[data-ai-cover-preview]'),link=liveBox.querySelector('[data-ai-cover-download]');preview.src=url;preview.hidden=false;link.href=url;link.hidden=false;refreshStrip(liveBox);liveBox.querySelector('[data-production-status]').textContent='封面已生成，请核对图片和文字后下载。';}
         else toast('封面已生成，请回到该作品查看并下载');
       } catch(error){if(box.isConnected)target.textContent=error.message;toast(error.message);}finally{coverGenerating.delete(key);button.disabled=false;const active=[...document.querySelectorAll('[data-growth-pack]')].find(el=>inputKey(el)===key && el.querySelector('[data-growth-action=cover-ai]'));if(active)active.querySelector('[data-growth-action=cover-ai]').disabled=false;}
       return;
@@ -649,8 +722,11 @@ export function installGrowthUI({ getWorkspace, setWorkspace, render, toast }) {
       const text=productionDocument(fields,mode,data.platform,inventories(data.customerId),referenceList(data.customerId,data.packId),state.comparison);const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='harta-script.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return; }
     if (action === 'cover-download') {
       const line=value('production-cover').trim();if(!line || Array.from(line).length>28){toast('请填写 1 至 28 个字的封面文字');return;}
-      const canvas=document.createElement('canvas');canvas.width=900;canvas.height=1200;const ctx=canvas.getContext('2d');if(!ctx){toast('浏览器无法制作封面');return;}
-      const style=value('cover-template'), palette=style==='paper'?['#ecebe5','#181512']:style==='rose'?['#c9256d','#fff']:['#171512','#fff'];ctx.fillStyle=palette[0];ctx.fillRect(0,0,900,1200);ctx.fillStyle=palette[1];ctx.font='bold 76px sans-serif';ctx.textBaseline='middle';const chars=Array.from(line);const lines=[];while(chars.length)lines.push(chars.splice(0,7).join(''));lines.forEach((text,i)=>ctx.fillText(text,70,500+(i-(lines.length-1)/2)*105,760));const url=canvas.toDataURL('image/png'),key=inputKey(box),customer=getWorkspace().customers.find(c=>c.id===data.customerId),pack=[...(customer?.drops||[]),...(customer?.packs||[])].find(p=>p.id===data.packId),source=JSON.stringify(pack && packAsSent(pack).shells?.[data.platform]?.[data.index]);generatedCovers.set(key,{line,source,url,template:style});while(generatedCovers.size>10)generatedCovers.delete(generatedCovers.keys().next().value);const preview=box.querySelector('[data-ai-cover-preview]'),link=box.querySelector('[data-ai-cover-download]');preview.src=url;preview.hidden=false;link.href=url;link.hidden=false;const a=document.createElement('a');a.download='harta-cover.png';a.href=url;a.click();return;
+      const [issue]=imageDraftIssues({cover:line});if(issue){toast(issue);return;}
+      const style=value('cover-template');
+      let url;
+      try{url=makeCover(line,style);}catch(error){toast(error.message);return;}
+      const key=inputKey(box),customer=getWorkspace().customers.find(c=>c.id===data.customerId),pack=[...(customer?.drops||[]),...(customer?.packs||[])].find(p=>p.id===data.packId),source=JSON.stringify(pack && packAsSent(pack).shells?.[data.platform]?.[data.index]);generatedCovers.set(key,{line,source,url,template:style});while(generatedCovers.size>10)generatedCovers.delete(generatedCovers.keys().next().value);const preview=box.querySelector('[data-ai-cover-preview]'),link=box.querySelector('[data-ai-cover-download]');preview.src=url;preview.hidden=false;link.href=url;link.hidden=false;refreshStrip(box);const a=document.createElement('a');a.download='harta-cover.png';a.href=url;a.click();return;
     }
     if (action === 'remove-fact') { button.closest('.growth-fact').remove(); settingsInputs.set(data.customerId,{...settingsInputs.get(data.customerId),cards:readCards(box)}); return; }
     if (action === 'add-fact') { box.querySelector('[data-facts]').insertAdjacentHTML('beforeend',factRow()); settingsInputs.set(data.customerId,{...settingsInputs.get(data.customerId),cards:readCards(box)}); return; }

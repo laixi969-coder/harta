@@ -17,3 +17,23 @@ describe('制作稿交付',()=>{
   expect(doc).toContain('公众号长文');expect(doc).toContain('先核对使用需求');expect(doc).not.toContain('视频开场');expect(missingProductionFields(fields,false,'article')).toEqual([]);expect(productionIssues(fields,false,'公众号',null,'article')).toEqual([]);
  });
 });
+it('分镜检查定位重叠、反向时间、过密口播和稿件不一致，保留无口播的拍摄方式',()=>{
+ const fields={title:'厨房收纳',cover:'先量后买',coverLayout:'主标题',hook:'先拉开柜门',script:'盒子先别买。',cta:'试一下',shots:'0-1秒｜洗车｜口播：今天我们先来洗个车\n0-1秒｜轮胎\n2-1秒｜擦窗'};
+ const issues=productionIssues(fields,false,'抖音',null,'video').join(' ');
+ expect(issues).toMatch(/第 2 镜.*重叠/);
+ expect(issues).toContain('第 3 镜结束时间');
+ expect(issues).toMatch(/第 1 镜.*试读/);
+ expect(issues).toContain('口播与完整脚本不一致');
+ expect(productionIssues({...fields,shots:'00:00–00:03｜推门\n00:03–00:06｜量盒子净宽\n00:06–00:10｜指碰撞处'},false,'抖音',null,'video')).toEqual([]);
+});
+it('要求制图前检查页数，正文不允许泄露写作指令',()=>{
+ const bad=productionIssues({title:'厨房',cover:'橱柜',coverLayout:'底图',script:'引导私信咨询是否适合。语气自然有判断力，不制造焦虑。',shots:Array(11).fill('量净宽').join('\n')},false,'抖音',null,'image');
+ expect(bad.join(' ')).toContain('1至10页');expect(bad.join(' ')).toContain('写作指令');
+});
+
+it('口播明列两步时核对封面承诺的三点，保留试读和对齐提示',()=>{
+ const f={title:'厨房',cover:'量柜子',coverLayout:'大字标题“先查这3点”',hook:'把柜门慢慢合上',script:'第一步量柜门，第二步看铰链。',cta:'量一量',shots:'0-1秒｜柜门｜口播：先把卷尺拿出来。\n1-3秒｜量柜门\n3-5秒｜铰链'};
+ const notes=productionIssues(f,false,'抖音',null,'video').join(' ');
+ expect(notes).toContain('列出 2 项');expect(notes).toContain('请试读');expect(notes).toContain('第一句话');
+ expect(productionIssues({...f,shots:'0-3秒｜洗车\n3-6秒｜装轮胎\n6-10秒｜擦车窗'},false,'抖音',null,'video').join(' ')).toContain('共同的物件或动作');
+});

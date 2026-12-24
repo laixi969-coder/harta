@@ -1,6 +1,6 @@
 import { standardsBrief } from './creation-standards.js';
 import { profileBrief } from './creator-profile.js';
-import {GROWTH_GOALS,METRICS} from './growth-metrics.js';
+import {GROWTH_GOALS,METRICS,conversionCheck} from './growth-metrics.js';
 export {GROWTH_GOALS,METRICS};
 // Flowso's interaction review, expressed as observations rather than causal claims.
 export function interactionReview(row) {
@@ -19,18 +19,21 @@ export function goalBrief(customer) {
   return `本批主要目标：${GROWTH_GOALS[goal].label}（${goal}）。${GROWTH_GOALS[goal].strategy}\n结果条件：${customer.growthCriteria || '尚未定义具体达标条件，不能宣称达标。'}\n先比较不同创意，再精选值得发布的内容，不为凑数重复。同一问题可以用不同证据和表达展开。每篇承担明确作用，不要求每篇完成所有目标。可信与可制作是底线。只提出待验证假设，不给爆款分，不承诺结果。${standardsBrief(customer)}${profileBrief(customer)}`;
 }
 export function outcomeAssessment(goal, row) {
+  const audience=['reach','reach_leads'].includes(goal) && row?.metrics?.views!=null && !row.audienceEvidence?'目标人群待验证。':'';
+  const check=conversionCheck(goal,row?.metrics||{});
+  const suggestion=check ? '待验证调整：'+check : '';
   if(goal==='reach_leads') {
     const views=row?.metrics?.views,leads=row?.metrics?.qualifiedLeads;
-    if(views==null && leads==null)return {text:'待验证：尚未记录阅读 / 播放和有效客资。',suggestion:''};
+    if(views==null && leads==null)return {text:'待验证：尚未记录阅读 / 播放和有效客资。',suggestion};
     const traffic=views==null?'阅读 / 播放：未记录':`阅读 / 播放：${views}`;
     const leadText=leads==null?'有效客资：未记录':`有效客资（已去重）：${leads}`;
     const trafficBaseline=views==null?'阅读 / 播放未记录，不比较基线。':row?.baselineViews==null?'阅读 / 播放未设置同口径基线。':row.baselineViews===0?'阅读 / 播放基线为零，只比较绝对值。':`阅读 / 播放相对同口径基线：${(views/row.baselineViews).toFixed(2)} 倍。`;
     const baseline=leads==null?'有效客资未记录，不比较基线。':row?.baseline==null?'有效客资未设置同口径基线。':row.baseline===0?'有效客资基线为零，只比较绝对值。':`有效客资相对同口径基线：${(leads/row.baseline).toFixed(2)} 倍。`;
-    return {text:`${traffic}；${leadText}。${trafficBaseline}${baseline} 两项分别记录，不能仅凭流量推断线索或因果。`,suggestion:'待验证调整：核对选题、开头是否回应目标人群的问题，同时核对服务边界、有效客资口径与可兑现的咨询方式；在相同平台和统计窗口继续观察。'};
+    return {text:`${traffic}；${leadText}。${trafficBaseline}${baseline}${audience} 两项分别记录，不能仅凭流量推断线索或因果。`,suggestion:suggestion||'待验证调整：核对选题、开头是否回应目标人群的问题，同时核对服务边界、有效客资口径与可兑现的咨询方式；在相同平台和统计窗口继续观察。'};
   }
   const key = GROWTH_GOALS[goal]?.metric || 'qualifiedLeads';
   const value = row?.metrics?.[key];
-  if (value == null) return { text: '待验证：尚未记录本目标的结果。', suggestion: '' };
+  if (value == null) return { text: '待验证：尚未记录本目标的结果。', suggestion };
   const baseline = row.baseline;
   const comparison = baseline == null ? '未设置同口径基线，暂不判断提升。' : baseline === 0 ? '基线为零，只比较绝对值，不计算增长倍数。' : `相对同口径基线：${(value / baseline).toFixed(2)} 倍；不能据此判断因果或爆款。`;
   const prompts = {
@@ -39,5 +42,5 @@ export function outcomeAssessment(goal, row) {
     leads: '核对服务对象、信任证据和联系入口；下一批尝试回答一个咨询前的具体疑虑。',
     sales: '核对产品适用场景、购买疑虑及真实购买入口，尝试补齐一项有依据的决策信息。',
   };
-  return { text: `${METRICS[key]}：${value}。${comparison} 这是用户记录，尚未独立核验。`, suggestion: `待验证调整：${prompts[goal] || prompts.leads} 保持平台和统计窗口可比，观察结果，不预设原因。` };
+  return { text: `${METRICS[key]}：${value}。${comparison}${audience} 这是用户记录，尚未独立核验。`, suggestion: suggestion || `待验证调整：${prompts[goal] || prompts.leads} 保持平台和统计窗口可比，观察结果，不预设原因。` };
 }

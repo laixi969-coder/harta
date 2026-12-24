@@ -1,4 +1,6 @@
 import sharp from 'sharp';
+import JSZip from 'jszip';
+import {build} from 'vite';
 import {saveProductionDraft} from '../lib/growth-workspace.mjs';
 import {saveProductionAssets} from '../lib/production-assets.mjs';
 // Isolated acceptance of saved image reuse and edits made during asset reads.
@@ -18,6 +20,8 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'harta-assets-browser-'));
 let server,browser,currentPage,releaseImages,releaseSave;
 try {
   for(const item of ['index.html','login.html','register.html','css','js','images','vendor'])fs.cpSync(path.join(root,item),path.join(dir,item),{recursive:true});
+  // Exercise the current editor source without changing release files.
+  await build({configFile:path.join(root,'vendor/openfind/vite.config.ts'),logLevel:'error',build:{outDir:path.join(dir,'js/openfind-app')}});
   const previous=process.cwd();process.chdir(dir);
   writeWorkspace('66445039@qq.com',{seedVersion:999,customers:[{id:'c1',name:'素材沿用验收',hunt:'家装',track:'存量',drops:[{id:'p1',tier:'今日',origin:{mode:'manual'},shells:{小红书:[{title:'测试',body:'原稿'}]},copies:{}}]}],usingId:'c1'});
   const args={customerId:'c1',packId:'p1',platform:'小红书',index:0};
@@ -29,8 +33,9 @@ try {
   const origin=`http://127.0.0.1:${port}`;
   server=spawn(process.execPath,[path.join(root,'server.mjs')],{cwd:dir,env:{...process.env,PORT:String(port),HARTA_SETUP_PASSWORD:'browser-only-fixture-password',HARTA_PUBLIC_ORIGIN:'',HARTA_TRUST_PROXY:'',HARTA_BRAVE_API_KEY:'',HARTA_SEARXNG_URL:''},stdio:['ignore','pipe','pipe']});
   await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw new Error('Server exited');})]);
-  const chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  browser=await chromium.launch({headless:true,...(fs.existsSync(chrome)?{executablePath:chrome}:{})});
+  // The fixture is H.264. Prefer installed Chrome on Linux CI and macOS.
+  const chrome=[process.env.HARTA_E2E_CHROME,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome'].find(file=>file && fs.existsSync(file));
+  browser=await chromium.launch({headless:true,...(chrome?{executablePath:chrome}:{})});
   const context=await browser.newContext({extraHTTPHeaders:{origin},viewport:{width:1280,height:720},reducedMotion:'reduce'});
   const page=await context.newPage(),errors=[];currentPage=page;page.on('response',async response=>{if(response.url().includes('/api/acquisition')&&response.status()>=400)console.log('Acquisition error',await response.text());});page.on('pageerror',error=>errors.push(error.message));
   assert.equal((await context.request.get(`${origin}/api/acquisition`)).status(),401);
@@ -95,14 +100,61 @@ try {
   await panel('script');await box.locator('[data-growth-action=production-title-ideas]').click();
   await box.getByRole('button',{name:'柜门为什么会顶住'}).waitFor();
   assert.equal(selectedPhotos[1].label,'铰链占位');
+  await panel('script');
+  await shots.fill('1. 画面：卷尺量柜内，文字：先测柜内净高\n标出铰链占位');
+  await panel('cover');await box.locator('[data-growth-action=image-pages]').click();
+  await status.getByText('第1页含制作说明',{exact:false}).waitFor();
+  assert.equal(await box.locator('[data-page-templates] img').count(),0);
+  await panel('script');await shots.fill('先测柜内净高\n标出铰链占位');
+  await panel('cover');await box.locator('[name=production-cover]').fill('低柜放不下\n先查12厘米');
+  await panel('delivery');await box.locator('[data-growth-action=production-check]').click();
+  await status.getByText('已试排封面与 2 页',{exact:false}).waitFor();
+  assert.equal(await box.locator('[data-image-strip] img').count(),3);
+  await box.getByRole('button',{name:'放大第 2 页'}).click();
+  await page.locator('dialog.production-image-zoom img').waitFor();
+  await page.keyboard.press('Escape');
   await panel('cover');
+  await page.evaluate(()=>{
+    window.coverPrint=[];
+    const draw=CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText=function(text,...args){window.coverPrint.push(text);return draw.call(this,text,...args);};
+  });
+  const [localCover]=await Promise.all([page.waitForEvent('download'),box.locator('[data-growth-action=cover-download]').click()]);
+  assert.deepEqual(await page.evaluate(()=>window.coverPrint),['低柜放不下','先查12厘米']);
   await box.locator('[data-growth-action=image-pages]').click();
   await page.waitForFunction(()=>document.querySelectorAll('[data-page-templates] img').length===2);
   const matched=await box.locator('[data-page-templates] img').nth(1).evaluate(async img=>{await img.decode();const canvas=document.createElement('canvas');canvas.width=900;canvas.height=1200;const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);return [...ctx.getImageData(330,410,1,1).data];});
   assert.deepEqual(matched,[0,170,68,255],'The original photo must be visible on the second exported page');
+  const [pageDownload]=await Promise.all([page.waitForEvent('download'),box.locator('[data-page-templates] a').nth(1).click()]);
   await box.locator('[data-growth-action=production-save]').click();await page.waitForFunction(()=>document.querySelector('[data-growth-action=production-save]')?.dataset.version==='3');
   await panel('cover');const saved=page.waitForResponse(r=>r.url().endsWith('/api/production-assets')&&r.request().method()==='POST');await box.locator('[data-growth-action=assets-save]').click();assert.equal((await saved).status(),200);
-  assert.deepEqual(errors,[]);console.log('PASS: saved photo-backed pages and annotations; delayed images reserve layout; reuse waits for pending saves; saved pages survive new versions; edits during reads are rejected');
+  await box.locator('[data-saved-production-assets]').getByText('制作草稿 v3',{exact:false}).waitFor();
+  const [archive]=await Promise.all([page.waitForEvent('download'),box.getByText('下载素材与脚本 ZIP',{exact:true}).click()]);
+  const zip=await JSZip.loadAsync(fs.readFileSync(await archive.path()));
+  for(const [name,file] of [['cover.png',localCover],['page-02.png',pageDownload]]){
+    const pixels=async src=>sharp(src).ensureAlpha().raw().toBuffer();
+    const original=await pixels(await file.path()),packaged=await pixels(await zip.file(name).async('nodebuffer'));
+    assert.ok(original.equals(packaged),name+' changed during export');
+  }
+  await mode.selectOption('video');await panel('script');
+  await shots.fill('0–0.2秒｜合上柜门\n0.2–0.6秒｜停在接触点\n0.6–1秒｜量净宽');
+  await box.locator('[name=production-script]').fill('保留原始拍摄口播');
+  await box.locator('[data-growth-action=production-save]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-growth-action=production-save]')?.dataset.version==='4');
+  await panel('delivery');await box.locator('[data-growth-action=production-to-studio]').click();
+  const studio=page.frameLocator('#cm-openfind iframe');
+  await studio.locator('#draft-kind').waitFor({timeout:15000});
+  assert.equal(await studio.locator('#draft-body').inputValue(),'');
+  await studio.locator('input[accept="video/mp4,video/webm,video/quicktime"]').setInputFiles(path.join(root,'scripts/fixtures/test-video.mp4'));
+  await studio.getByText('核对成片与分镜',{exact:true}).click();
+  await studio.getByText('成片短 0.5 秒',{exact:false}).waitFor({timeout:8000});
+  await studio.getByRole('button',{name:'定位到第 2 镜'}).click();
+  const position=await studio.locator('.video-uploader video').evaluate(v=>v.currentTime);
+  assert.ok(Math.abs(position-0.2)<0.01,'player did not seek to second shot');
+  assert.equal(await studio.getByRole('button',{name:'定位到第 3 镜'}).count(),0);
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await studio.locator('html').evaluate(el=>el.scrollWidth<=innerWidth));
+  assert.deepEqual(errors,[]);console.log('PASS: annotations, draft recovery, cover line breaks, page and ZIP pixels, thumbnail review, video duration and shot seeking');
 } catch(error){
   console.error('REUSE DIAGNOSTIC',await currentPage?.evaluate(()=>window.productionClicks?.slice(-8)),await currentPage?.locator('[data-production-status]').allTextContents(),await currentPage?.locator('#toast').textContent({timeout:1000}).catch(()=>''));throw error;
 } finally {

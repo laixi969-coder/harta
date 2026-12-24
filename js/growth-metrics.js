@@ -5,4 +5,17 @@ export const GROWTH_GOALS = {
   leads: { label: '有效客资', metric: 'qualifiedLeads', strategy: '明确适合谁、需求与服务边界，用真实证据消除疑虑，并给可兑现的联系动作。不能用泛流量替代客资。' },
   sales: { label: '卖货成交', metric: 'orders', strategy: '围绕使用场景、选择标准、真实产品价值和购买疑虑写作；仅使用已确认的价格、优惠、购买渠道与交付承诺。' },
 };
+// Use only recorded outcomes. A missing denominator or a refund is not a diagnosis.
+export function conversionCheck(goal, metrics={}) {
+  const {views,inquiries,qualifiedLeads,orders,refunds}=metrics;
+  if (goal==='sales' && refunds>0) return '已记录退款金额，先核对归因订单、统计窗口和退款原因，再决定是否复用卖点。';
+  if (!['leads','reach_leads','sales'].includes(goal)) return '';
+  if (goal==='sales' && orders>0) return '';
+  if (goal==='sales' && orders===0 && qualifiedLeads>0) return '有有效咨询，归因订单为零。核对成交记录是否完整，再从原话找一项未解决的购买条件。';
+  if (qualifiedLeads>0) return '';
+  if (inquiries>0 && qualifiedLeads===0) return '有咨询，有效咨询为零。先核对去重口径与不适配原因，下次只测试一项服务条件是否写清。';
+  if (views>0 && inquiries===0) return '有阅读或播放，记录的咨询为零。先核对咨询归因和入口是否可用，再单独测试承接方式。';
+  if (views===0 && !(inquiries>0)) return '阅读或播放记录为零，先核对发布和统计窗口，暂不判断购买动机。';
+  return '';
+}
 export const METRICS = { views: '阅读 / 播放', completedViews: '完整播放次数', completionRate: '平台完播率（%）', likes: '点赞', comments: '评论', collects: '收藏', shares: '分享', inquiries: '咨询次数', qualifiedLeads: '有效客资（已去重）', orders: '归因订单数', revenue: '归因销售额（元）', refunds: '退款金额（元）', cost: '制作成本（元）' };

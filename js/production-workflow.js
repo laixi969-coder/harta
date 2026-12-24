@@ -4,7 +4,8 @@ import { publicationChecks } from './publication-check.js';
 import { deliveryIssues } from './platform-content.js';
 import { referenceOverlaps } from './reference-overlap.js';
 import {shortReferenceNotes,shortTechnique} from './practical-shorts.js';
-import {photoNotes} from './image-pages.js';
+import {videoChecks} from './video-shots.js';
+import {photoNotes,imageDraftIssues} from './image-pages.js';
 export const PRODUCTION_FIELDS = { script:'口播 / 正文', shots:'画面与分镜 / 图文逐页内容', imagePlan:'图文逐页画面建议（不直接出现在图片上）', pagePhotos:'逐页实拍',shootMaterials:'要拍的物件或场地（每行一项）', title:'发布标题', cover:'封面文字', coverLayout:'封面排版', hook:'视频开场', cta:'视频收尾', liveOpen:'直播开场', liveSegments:'直播段落与证据', liveInteraction:'互动问题', liveOffer:'产品 / 承接', liveClose:'收口', liveSchedule:'直播时间', liveAttendance:'实际进场人数', liveRetained:'留存人数', liveInquiries:'直播咨询人数（手工统计）', liveQualifiedLeads:'有效咨询人数（手工统计）', liveReview:'直播复盘' };
 export const PRODUCTION_COPY_FIELDS = {
   image: ['title', 'cover', 'coverLayout', 'script', 'shots', 'imagePlan'],
@@ -56,13 +57,15 @@ export function productionIssues(fields = {}, live = false, platform = '', stand
   const issues=!live && ['image','video'].includes(format) && ['小红书','抖音'].includes(platform)
     ? deliveryIssues(platform,productionContent,{complete:true,format}).map(issue=>issue.why)
     : required.filter(k => !String(fields[k] || '').trim()).map(k => `请补充${PRODUCTION_FIELDS[k]}`);
+  if(!live&&format==='video')issues.push(...videoChecks(fields).tips);
+  if(!live&&format==='image')issues.push(...imageDraftIssues(fields));
   const body=live?['liveOpen','liveSegments','liveInteraction','liveOffer','liveClose'].map(k=>fields[k]||'').join('\n'):fields.script || '';
-  const content={title:fields.title||'',cover:fields.cover||'',coverLayout:fields.coverLayout||'',body,hook:live?'':fields.hook||'',shots:live?'':fields.shots||'',imagePlan:live?'':fields.imagePlan||'',cta:live?'':fields.cta||''};
+  const content={format,title:fields.title||'',cover:fields.cover||'',coverLayout:fields.coverLayout||'',body,hook:live?'':fields.hook||'',shots:live?'':fields.shots||'',imagePlan:live?'':fields.imagePlan||'',cta:live?'':fields.cta||''};
   issues.push(...standardHits(content,standards).map(term=>`命中业务禁用词「${term}」`));
   issues.push(...standardRuleChecks(content,standards).filter(r=>r.status!=='pass').map(r=>`${r.severity==='block'?'发布前必须处理':'提醒'} · ${r.title}：${r.rule}${r.status==='review'?'（需人工核对）':''}`));
   if(body.trim()) issues.push(...publicationChecks(platform,content));
   issues.push(...referenceOverlaps(content,references).map(r=>`与参考作品「${r.title}」有连续相同文字「${r.excerpt}」，请核对并用自己的表达改写`));
-  return issues;
+  return [...new Set(issues)];
 }
 
 // Older workspaces stored either kind at the base key. Keep those drafts

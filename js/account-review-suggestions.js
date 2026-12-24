@@ -1,11 +1,13 @@
+import {comparisonKey,reviewContextText} from './outcome-context.js';
 // Descriptive comparisons of user-reported observations, never causal scores.
 // The caller supplies one exact account/platform/window from comparableOutcomes.
 const byGoal = {reach:['views','completion'],spread:['shares'],leads:['leads'],reach_leads:['dual','leads','views','completion'],sales:['orders','revenue','refunds']};
 
 // A single goal can differ from the metric with the most observations.
 export function reviewExperiment(group, suggestions) {
-  const goals = new Set(group.rows.map(row=>row.goal));
-  const goal = group.filterGoal || (goals.size===1 ? group.rows[0]?.goal : '');
+  const goals = new Set(group.rows.filter(comparisonKey).map(row=>row.goal));
+  const goal = group.filterGoal || (goals.size===1 ? [...goals][0] : '');
+  if(!goal && goals.size>1)return null;
   const preferred = byGoal[goal] || ['dual'];
   for(const metric of preferred) {
     const choice = suggestions.find(s=>s.id.split(':')[0]===metric);
@@ -21,6 +23,21 @@ export function accountReviewSuggestions(group) {
   const counts=new Map();
   for(const row of rows) if(row.publicationId) counts.set(row.publicationId,(counts.get(row.publicationId)||0)+1);
   const sample=rows.filter(row=>row.publicationId && counts.get(row.publicationId)===1);
+  const cohorts=new Map();
+  for(const row of sample) {
+    const key=comparisonKey(row);
+    if(!key || (group.filterGoal && row.goal!==group.filterGoal))continue;
+    if(!cohorts.has(key))cohorts.set(key,[]);
+    cohorts.get(key).push(row);
+  }
+  const eligible=[...cohorts.values()].filter(rows=>rows.length>=2);
+  return eligible.flatMap((rows,i)=>compareCohort(group,rows).map(s=>({
+    ...s, id:eligible.length>1 ? s.id+':cohort-'+i : s.id,
+    observation:reviewContextText({...rows[0],audienceEvidence:'',views:null})+' · '+s.observation
+  })));
+}
+
+function compareCohort(group,sample) {
   const suggestions=[];
   const valid=(row,key)=>Number.isFinite(row[key]) && row[key]>=0 && (key!=='completionRate' || row[key]<=100);
   const title=row=>`《${String(row.title || '未命名作品').slice(0,100)}》`;
@@ -56,7 +73,7 @@ export function accountReviewSuggestions(group) {
       compare(key,matched,label,key+':'+definition,(high,low)=>`核对${title(high)}和${title(low)}的产品、价格与售后条件，下一篇只修改一项购买说明，按同一归因口径核对订单与退款。`);
     }
   }
-  compare('completionRate',sample,'平台完播率','completion',(high,low)=>`下一条视频仅调整开头的信息顺序，正文与时长尽量保持可比；发布后核对平台完播率定义，在同账号同窗口记录完播率与阅读 / 播放，验证是否改善。现有数据不能判断观众在哪一秒离开。`);
+  if(sample[0].workFormat==='video')compare('completionRate',sample,'平台完播率','completion',(high,low)=>`下一条视频仅调整开头的信息顺序，正文与时长尽量保持可比；发布后核对平台完播率定义，在同账号同窗口记录完播率与阅读 / 播放，验证是否改善。现有数据不能判断观众在哪一秒离开。`);
   const allowed=byGoal[group.filterGoal];
   return allowed?suggestions.filter(s=>allowed.includes(s.id.split(':')[0])):suggestions;
 }

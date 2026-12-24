@@ -26,7 +26,7 @@ try {
   const put=(kind,value)=>db.prepare('INSERT INTO entities VALUES(?,?,?)').run(kind,value.id,JSON.stringify(value));
   const note={id:'dy:n',source:'live',platform:'douyin',author:'店家',authorId:'seller',title:'抽屉收纳',body:'可选尺寸',type:'image',tags:[],images:[],cover:'',likes:0,comments:2,saves:0,publishedAt:createdAt,url:'https://www.douyin.com/video/123456'};
   put('notes',note);
-  const comments=['这个哪里买，求链接','路过支持一下'].map((body,i)=>({id:'dy:'+i,noteId:note.id,source:'live',platform:'douyin',authorId:'candidate'+i,author:'合成样本'+i,parentId:null,body,createdAt,likes:0,region:''}));
+  const comments=['这个哪里买，求链接','路过支持一下，微信 guest12345'].map((body,i)=>({id:'dy:'+i,noteId:note.id,source:'live',platform:'douyin',authorId:'candidate'+i,author:'合成样本'+i,parentId:null,body,createdAt,likes:0,region:''}));
   comments.forEach(c=>put('comments',c));
   put('workflows',{id:'wf',input:{mode:'live',platform:'douyin',keyword:'收纳',searchLimit:5,maxNotes:1,commentLimit:2,supplement:false},tracksFlowRequests:true,status:'completed',stage:'done',searchIndex:1,searchJobIds:[],noteIds:[note.id],selectedNoteIds:[note.id],completedNoteIds:[note.id],commentIds:comments.map(c=>c.id),leadIds:[],logs:[],message:'检查完成',createdAt,updatedAt:finishedAt,finishedAt});
   put('requestUsage',{id:'flow:wf',api:4,model:0});db.close();
@@ -61,10 +61,12 @@ try {
   assert.equal(await frame.getByText('导出匿名判断',{exact:true}).count(),0);
   assert.equal(await frame.locator('body').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
   const panel=frame.getByRole('region',{name:'批次复盘'});
-  const answer=async()=>{const text=await panel.locator('blockquote').first().textContent();await panel.getByRole('button',{name:text.includes('求链接')?'值得核实':'不匹配',exact:true}).click();};
+  const answer=async()=>{const text=await panel.locator('blockquote').first().textContent();assert.doesNotMatch(text,/guest12345/);await panel.getByRole('button',{name:text.includes('求链接')?'值得核实':'不匹配',exact:true}).click();};
   await answer();await frame.getByText('盲核 2 / 2',{exact:true}).waitFor();
   await entry.click();await entry.click();await frame.getByText('盲核 2 / 2',{exact:true}).waitFor();
   await answer();await frame.getByText('已完成盲核',{exact:false}).waitFor();
+  await panel.getByText(/原排序.*命中 1 条.*第 1 条首次命中.*回放用时/).waitFor();
+  await panel.getByText(/共同排除 1 条.*抽查 1 条.*发现遗漏 0 条/).waitFor();
   await panel.getByText('记录整批人工核实用时').click();
   await panel.getByLabel('本批全部人工核实用时（分钟）').fill('8');
   await panel.getByRole('button',{name:'保存用时'}).click();

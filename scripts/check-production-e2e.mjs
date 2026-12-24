@@ -830,7 +830,7 @@ try {
     await page.locator('[data-growth-action=production-to-studio]').first().click();
     await studio.locator('#draft-title').waitFor({ timeout: 20000 });
     await page.waitForFunction(() => document.querySelector('#cm-openfind iframe')?.contentDocument?.querySelector('#draft-title')?.value === '视频选题验收', { timeout: 20000 });
-    if (await studio.locator('#draft-title').inputValue() !== '视频选题验收' || await studio.locator('#draft-kind').inputValue() !== 'video' || !(await studio.locator('#draft-body').inputValue()).includes('视频开场'))
+    if (await studio.locator('#draft-title').inputValue() !== '视频选题验收' || await studio.locator('#draft-kind').inputValue() !== 'video' || (await studio.locator('#draft-body').inputValue()).includes('视频开场'))
         throw Error('video production handoff failed');
     await studio.getByRole('heading', { name: '视频封面与图片素材' }).waitFor();
     await studio.locator('.editor-image-grid img').first().waitFor();
@@ -876,7 +876,7 @@ try {
     await page.waitForFunction(() => [...document.querySelectorAll('.line-text')].some(e => e.textContent.includes('最终视频标题')));
     const { packAsSent } = await import(root + '/lib/pack-edits.mjs');
     const returned = readWorkspace('66445039@qq.com').customers[0].drops.find(p => p.id === videoPackId), finalPost = packAsSent(returned).shells.抖音[0];
-    if (finalPost.title !== '最终视频标题' || finalPost.body !== '视频实际文案第一段\n\n第二段记录尺寸\n\n#厨房 #翻新')
+    if (finalPost.title !== '最终视频标题' || finalPost.body !== '视频开场，核对尺寸。' || !finalPost.shots.includes('查看厨房') || finalPost.caption !== '视频实际文案第一段\n\n第二段记录尺寸\n\n#厨房 #翻新')
         throw Error('approved studio text differs from final copy');
     const acqPost = async (action, body) => { const r = await fetch(origin + '/api/acquisition/' + action, { method: 'POST', headers: { origin, cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) }), result = await r.json(); if (!r.ok)
         throw Error(action + ': ' + result.error); return result.workspace; };
@@ -889,7 +889,7 @@ try {
     writeWorkspace('66445039@qq.com', packEvidenceSpace);
     registered = await acqPost('prepare-publication', { customerId: 'c1', packId: videoPackId, platform: '抖音', index: 0, accountId: pubAccount });
     const publication = registered.acquisition.publications.find(p => p.packId === videoPackId);
-    if (publication.content.body !== finalPost.body || publication.content.title !== finalPost.title)
+    if (publication.content.caption !== finalPost.caption || publication.content.body !== finalPost.body || publication.content.title !== finalPost.title)
         throw Error('publication snapshot is not the approved studio copy');
     registered = await acqPost('publication', { publicationId: publication.id, url: 'https://www.douyin.com/video/12345', publishedAt: new Date().toISOString(), confirmed: true });
     registered = await acqPost('inquiry', { customerId: 'c1', platform: '抖音', accountId: pubAccount, publicationId: publication.id, authorId: 'video-viewer', authorName: '视频咨询者', text: '我想了解厨房翻新的报价', evidence: '测试评论原文', receivedAt: new Date().toISOString(), channel: '评论' });
@@ -920,7 +920,7 @@ try {
     await outcomeForm.getByRole('button', { name: '保存记录' }).click();
     await page.waitForFunction(() => [...document.querySelectorAll('summary')].some(e => e.textContent.includes('记录发布效果') && e.textContent.includes('已有记录')));
     const measured = readWorkspace('66445039@qq.com').customers[0].drops.find(p => p.id === videoPackId).outcomes['抖音|0'][0];
-    if (measured.publicationId !== publication.id || measured.accountId !== pubAccount || measured.content.body !== finalPost.body || measured.metrics.views !== 42)
+    if (measured.publicationId !== publication.id || measured.accountId !== pubAccount || measured.content.caption !== finalPost.caption || measured.content.body !== finalPost.body || measured.metrics.views !== 42)
         throw Error('outcome not tied to published snapshot');
     outcomeBox = page.locator('[data-growth-pack]').filter({ has: page.locator('[data-outcome-form]') }).first();
     await outcomeBox.locator('summary').filter({ hasText: '更多选项' }).click();

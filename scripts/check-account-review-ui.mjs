@@ -24,10 +24,18 @@ try{
   const workspace=async()=>{const r=await context.request.get(origin+'/api/acquisition');return (await r.json()).workspace;};
   await post('/api/login',{email:'66445039@qq.com',password:'isolated-review-password'});
   await post('/api/acquisition/account',{customerId:'c1',name:'厨房账号',platform:'抖音'});const accountId=(await workspace()).acquisition.accounts[0].id;
+  const contextFields={trafficSource:'natural',workFormat:'video',offer:'厨房设计'};
+  async function fillContext(form) {
+    const fields=form.locator('.outcome-context');
+    if(!await fields.evaluate(el=>el.open))await fields.locator('summary').click();
+    await fields.locator('[name=trafficSource]').selectOption(contextFields.trafficSource);
+    await fields.locator('[name=workFormat]').selectOption(contextFields.workFormat);
+    await fields.locator('[name=offer]').fill(contextFields.offer);
+  }
   for(const [index,title,views,leads] of [[1,'高流量作品',1000,1],[2,'高客资作品',200,5]]){
     await post('/api/owned-publication',{customerId:'c1',accountId,title,goal:'sales',body:'仅提供厨房设计建议',url:`https://www.douyin.com/video/1234500${index}`,publishedAt:'2026-01-01T12:00:00Z',confirmed:true});
     const publication=(await workspace()).acquisition.publications.find(p=>p.content.title===title);
-    await post('/api/owned-publication-outcome',{customerId:'c1',publicationId:publication.id,start:'2026-01-01',end:'2026-01-07',source:'隔离后台样本',criteria:'按联系人去重',metrics:{views,qualifiedLeads:leads}});
+    await post('/api/owned-publication-outcome',{...contextFields,customerId:'c1',publicationId:publication.id,start:'2026-01-01',end:'2026-01-07',source:'隔离后台样本',criteria:'按联系人去重',metrics:{views,qualifiedLeads:leads}});
   }
   process.chdir(dir);const evidenceSpace=readWorkspace('66445039@qq.com'),reviewCustomer=evidenceSpace.customers.find(c=>c.id==='c1'),tagged=reviewCustomer.accountReviewOutcomes.find(r=>r.content.title==='高流量作品');tagged.contentJob='divert';tagged.creatorPack={id:'confirmed-play',name:'人工确认打法',version:1,attribution:'user-confirmed'};writeWorkspace('66445039@qq.com',evidenceSpace);process.chdir(previous);
   await page.goto(origin,{waitUntil:'domcontentloaded'});await page.locator('#cm-workbench h1').waitFor();await page.locator('[data-nav=content-home]').click();await page.getByRole('tab',{name:'获客分析',exact:true}).click();
@@ -44,6 +52,7 @@ try{
     const p=(await workspace()).acquisition.publications.find(p=>p.content.title==='高流量作品');
     const card=page.locator(`[data-cm-detail="c1:owned-${p.id}"]`);await card.locator('summary').first().click();await card.getByText('记录 / 更新效果',{exact:true}).click();
     const f=card.locator('[data-cm-form=owned-outcome]');await f.locator('[name=start]').fill('2026-01-01');await f.locator('[name=end]').fill('2026-01-07');await f.locator('[name=source]').fill('空白表单期间更新');await f.locator('[name=criteria]').fill('按联系人去重');await f.locator('[name=metric-views]').fill('1100');await f.locator('[name=metric-qualifiedLeads]').fill('1');
+    await fillContext(f);
     const updated=page.waitForResponse(r=>r.url().endsWith('/api/owned-publication-outcome'));await f.locator('[type=submit]').click();assert.ok((await updated).ok());await card.getByText(/最新记录：.*阅读 \/ 播放 1100/).waitFor();
     assert.equal(await memory.locator('[name=text]').inputValue(),'');assert.equal(JSON.parse(await memory.locator('[name=basis]').inputValue())[4].find(r=>r[0]===p.id)[2],1100,'Pristine form uses the refreshed comparison');
     assert.equal(await audienceForm.locator('[name=baseRevision]').inputValue(),'3','空白粉丝表单应采用最新版本');
@@ -62,6 +71,7 @@ try{
   const card=page.locator(`[data-cm-detail="c1:owned-${publication.id}"]`);await card.locator('summary').first().click();
   await card.getByText('记录 / 更新效果',{exact:true}).click();const outcome=card.locator('[data-cm-form=owned-outcome]');
   await outcome.locator('[name=start]').fill('2026-01-01');await outcome.locator('[name=end]').fill('2026-01-07');await outcome.locator('[name=source]').fill('更新后台样本');await outcome.locator('[name=criteria]').fill('按联系人去重');await outcome.locator('[name=metric-views]').fill('1200');await outcome.locator('[name=metric-qualifiedLeads]').fill('1');
+  await fillContext(outcome);
   const changed=page.waitForResponse(r=>r.url().endsWith('/api/owned-publication-outcome'));await outcome.locator('[type=submit]').click();assert.ok((await changed).ok());await card.getByText(/最新记录：.*阅读 \/ 播放 1200/).waitFor();
   assert.equal(await audienceForm.locator('[name=baseRevision]').inputValue(),'3');const conflict=page.waitForResponse(r=>r.url().endsWith('/api/account-audience'));await audienceForm.getByRole('button',{name:'保存粉丝快照'}).click();assert.equal((await conflict).status(),400);await audienceForm.getByRole('alert').getByText('该账号粉丝记录已变化，请刷新后核对').waitFor();assert.equal(await audienceForm.locator('[name=followers]').inputValue(),'130');await audienceForm.getByRole('button',{name:'重新载入记录并核对'}).click();await page.waitForFunction(()=>document.querySelector('[data-cm-form=account-audience] [name=baseRevision]')?.value==='4');assert.equal(await audienceForm.locator('[name=followers]').inputValue(),'130');
   assert.equal(await memory.locator('[name=text]').inputValue(),proposed);assert.equal(await memory.locator('[name=basis]').inputValue(),basis);
@@ -71,7 +81,7 @@ try{
   const adopted=(await workspace()).customers[0].creatorMemories[0];assert.equal(adopted.text,proposed);assert.equal(adopted.evidence.rows.find(r=>r.publicationId===publication.id).views,1200);
   await page.locator('[data-cm-detail="c1:account-review-memories"] > summary').click();await page.getByText(/当前证据可用/).waitFor();
   if(!await memory.locator('..').evaluate(el=>el.open))await memory.locator('..').locator('summary').first().click();if(!await memory.locator('.cm-review-suggestions').evaluate(el=>el.open))await memory.locator('.cm-review-suggestions > summary').click();await memory.locator('.cm-review-suggestions').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(output,'account-review-suggestions.png')});
-  await post('/api/owned-publication-outcome',{customerId:'c1',publicationId:publication.id,start:'2026-01-01',end:'2026-01-07',source:'再次更新',criteria:'按联系人去重',metrics:{views:1300,qualifiedLeads:1}});
+  await post('/api/owned-publication-outcome',{...contextFields,customerId:'c1',publicationId:publication.id,start:'2026-01-01',end:'2026-01-07',source:'再次更新',criteria:'按联系人去重',metrics:{views:1300,qualifiedLeads:1}});
   await page.reload();await page.locator('[data-nav=content-home]').click();await page.getByRole('tab',{name:'获客分析',exact:true}).click();await page.locator('[data-cm-detail="c1:account-review-memories"] > summary').click();await page.locator('#content-review').getByText(/对照已变化，暂停用于创作/).waitFor();
   const channelsAccount=page.locator('[data-cm-detail="c1:owned-account"]');if(!await channelsAccount.evaluate(el=>el.open))await channelsAccount.locator('summary').click();const channelsForm=channelsAccount.locator('[data-cm-form=review-account]');await channelsForm.locator('[name=platform]').selectOption('视频号');await channelsForm.locator('[name=name]').fill('验收视频号');const channelsSaved=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/account'));await channelsForm.getByRole('button',{name:'登记账号'}).click();assert.ok((await channelsSaved).ok());
   const channelsImport=page.locator('[data-cm-detail="c1:owned-import"]');if(!await channelsImport.evaluate(el=>el.open))await channelsImport.locator('summary').click();const channelsPost=channelsImport.locator('[data-cm-form=owned-publication]');await channelsPost.locator('[name=accountId]').selectOption({label:'视频号 · 验收视频号'});await channelsPost.locator('[name=title]').fill('验收视频号作品');await channelsPost.locator('[name=url]').fill('https://example.com/channels/post');await channelsPost.locator('[name=publishedAt]').fill('2026-01-01T12:00');await channelsPost.locator('[name=confirmed]').check();const channelsPublished=page.waitForResponse(r=>r.url().endsWith('/api/owned-publication'));await channelsPost.getByRole('button',{name:'登记作品'}).click();assert.ok((await channelsPublished).ok());const channelsPub=(await workspace()).acquisition.publications.find(p=>p.content?.title==='验收视频号作品');assert.equal(channelsPub.platform,'视频号');

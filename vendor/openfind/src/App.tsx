@@ -105,6 +105,7 @@ export default function App() {
       const message=event.data;
       if(event.origin===location.origin && event.source===parent && message?.type==='harta-production-handoff' && message.customerId===new URLSearchParams(location.search).get('customerId')) {
         const seed=message.seed;
+        if(seed?.productionShots!=null && (typeof seed.productionShots!=='string'||seed.productionShots.length>12000))return;
         if(!seed || !seed.hartaSource || seed.hartaSource.customerId!==message.customerId || (seed.productionNotes != null && (typeof seed.productionNotes!=='string' || seed.productionNotes.length>120000)) || typeof seed.title!=='string' || seed.title.length>12000 || typeof seed.body!=='string' || seed.body.length>12000 || !['xiaohongshu','douyin'].includes(seed.platform) || !['image','video'].includes(seed.kind) || !Array.isArray(seed.images) || seed.images.length>11 || seed.images.some((s:unknown)=>typeof s!=='string' || s.length>6*1024*1024 || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s))) return;
         if(unsaved.current.size && !window.confirm('当前内容有未保存的修改，放弃并继续？'))return;
         unsaved.current.clear();setPage('studio');setEditor({seed,instance:crypto.randomUUID()});notify('已带入制作草稿，请添加素材并保存到工作室');return;

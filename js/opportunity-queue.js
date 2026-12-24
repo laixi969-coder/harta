@@ -1,7 +1,7 @@
-import { assessComment, intentScore } from './demand-assessment.js';
+import { assessComment, intentScore, laterDecision } from './demand-assessment.js';
 import { demandLanguage } from './demand-rules.js';
 import { isRealEvidence } from './evidence-kind.js';
-import { blockedContactIdentities, contactIdentity, refusedContact } from './contact-boundaries.js';
+import { blockedContactIdentities, contactIdentity, pendingRefusals, refusedContact } from './contact-boundaries.js';
 import { publicationIdentity } from './publication-identity.js';
 
 const help = /求购|求推荐|求助|求平替|有没有.{0,26}(推荐|靠谱|能做|能接)|想找|想换|找替代|换一家|谁能|哪里能|需要.{1,18}(上门|安装|服务|师傅)|准备装修/;
@@ -17,11 +17,14 @@ export function opportunities(a,customerId,now=Date.now()) {
   const byUrl=new Map(scoped('publications').filter(p=>p.status==='published'&&p.url)
     .map(p=>[p.platform+publicationIdentity(p.platform,p.url),p]));
   const signals=scoped('signals'), seenPosts=new Set(), threads=new Map();
-  const blocked=blockedContactIdentities(a,customerId), leads=new Map(scoped('leads').map(l=>[identity(l),l]));
+  const optedOut=pendingRefusals(a,customerId,now);
+  const blocked=blockedContactIdentities(a,customerId,undefined,undefined,optedOut);
+  const leads=new Map(scoped('leads').map(l=>[identity(l),l]));
   const ready=[], review=[], research=[];
+  const specific=new Set();
   function consider(s,w,result,post=false) {
     const key=identity(s), language=demandLanguage(s.text), lead=leads.get(key);
-    if ((lead&&blocked.has(contactIdentity(lead)))||refusedContact({},[s])||w?.organization?.archived||result.exclusions.length||
+    if ((lead?blocked.has(contactIdentity(lead)):optedOut.has(contactIdentity(s)))||refusedContact({},[s])||w?.organization?.archived||result.exclusions.length||
         s.openfindSemantic?.verdict==='resolved') return;
     const pub=w && byUrl.get(w.platform+publicationIdentity(w.platform,w.url));
     const source=post?'求助原帖':s.sourceType==='search_summary'?'搜索摘要':pub?'作品咨询':w?'评论':'录入';
@@ -34,6 +37,7 @@ export function opportunities(a,customerId,now=Date.now()) {
       if(/[？?]|怎么|为什么|如何/.test(s.text))research.push(item);
     } else if ((result.recommended||post) && !s.fitExcluded) {
       if(post)item.reason='作者本人在寻找方案，需核实是否已解决';
+      if(language.scenario || post) specific.add(item);
       ready.push(item);
     } else if (language.priceOnly||language.demand||['purchase','service'].includes(s.openfindSemantic?.verdict)) {
       review.push({...item,reason:s.fitExcluded?'不符合本批筛选条件':language.priceOnly?'只有问价，先核实用途':'需结合上下文确认意向'});
@@ -43,7 +47,8 @@ export function opportunities(a,customerId,now=Date.now()) {
     if(s.sourceType==='request_post'){seenPosts.add(s.workId);continue;}
     if(!s.workId||!works.has(s.workId))continue;
     if(!threads.has(s.workId))threads.set(s.workId,[]);
-    threads.get(s.workId).push({id:s.recordId||s.id,source:'live',noteId:s.workId,parentId:s.parentRecordId,
+    const source=s.sourceType==='search_summary' && !s.searchVerification ? 'summary' : 'live';
+    threads.get(s.workId).push({id:s.recordId||s.id,source,platform:s.platform,noteId:s.workId,parentId:s.parentRecordId,
       authorId:s.authorId,body:s.text||'',createdAt:s.publishedAt,signal:s});
   }
   for(const [id,w] of works) {
@@ -53,6 +58,7 @@ export function opportunities(a,customerId,now=Date.now()) {
     if(w.owned||!w.url||seenPosts.has(id)||byUrl.has(w.platform+publicationIdentity(w.platform,w.url)))continue;
     const text=[w.title,w.description].filter(Boolean).join('\n').slice(0,6000);
     if(!help.test(text)||advertising.test(text))continue;
+    if(laterDecision({authorId:w.authorId,createdAt:w.publishedAt},thread.filter(c=>c.source==='live' && c.platform===w.platform),now))continue;
     const result=intentScore(text,w.publishedAt,'',now);
     consider({id:'post:'+id,customerId,workId:id,platform:w.platform,authorName:w.authorName,authorId:w.authorId,
       url:w.url,publishedAt:w.publishedAt,collectedAt:w.createdAt||w.importedAt,text,sourceType:'request_post'},w,result,true);
@@ -60,6 +66,7 @@ export function opportunities(a,customerId,now=Date.now()) {
   for(const s of signals) if(!s.workId && s.status==='pending'&&!s.isAuthorReply)
     consider(s,null,intentScore(s.text||'',s.publishedAt,'',now));
   const distinct=new Map();
-  for(const row of ready.sort(ranked))if(!distinct.has(identity(row)))distinct.set(identity(row),row);
+  for(const row of ready.sort((a,b)=>Number(specific.has(b))-Number(specific.has(a))||ranked(a,b)))
+    if(!distinct.has(identity(row)))distinct.set(identity(row),row);
   return {ready:[...distinct.values()],review:review.sort(ranked),research:research.sort(ranked)};
 }

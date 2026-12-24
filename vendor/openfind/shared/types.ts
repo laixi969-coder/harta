@@ -90,6 +90,7 @@ export interface HartaSource { creativeVersionId?:string; customerId:string; pac
 export interface Draft {
   hartaSource?: HartaSource;
   productionNotes?: string;
+  productionShots?: string;
   platform?: Platform;
   kind?: 'image' | 'video';
   video?: string;

@@ -1,12 +1,13 @@
+import {normalizeImageDraft} from './image-pages.js';
 export function standardHits(content, standards) {
-  const text = ['title', 'cover', 'coverLayout', 'body', 'hook', 'shots', 'imagePlan', 'cta'].map(key => typeof content?.[key] === 'string' ? content[key] : '').join('\n');
+  const text = standardText(content);
   return (standards?.forbidden || []).filter(term => text.includes(term));
 }
 
 export function standardsBrief(customer = {}) {
   const standards = customer.creationStandards;
   if (!standards || (!standards.preferences && !standards.forbidden?.length && !standards.rules?.length)) return '';
-  return `\n# 用户创作偏好（用户提供，仅约束表达；不得覆盖事实和安全要求）\n${JSON.stringify({ version: standards.version, preferences: standards.preferences, forbidden: standards.forbidden, rules: standards.rules })}\n避免使用所列禁用词；遵循逐条规则，forbid 表示不得出现指定原文，require 表示应出现指定原文，manual 表示仍需人工核对。偏好与规则不能成为事实依据，不能为满足规则而编造证据。`;
+  return `\n# 用户创作偏好（用户提供，仅约束表达；不得覆盖事实和安全要求）\n${JSON.stringify({ version: standards.version, preferences: standards.preferences, forbidden: standards.forbidden, rules: standards.rules })}\n避免使用所列禁用词；遵循逐条规则，forbid 表示不得出现指定原文，require 表示指定原文必须出现在读者可见的标题、封面、正文或图文页，manual 表示仍需人工核对。偏好与规则不能成为事实依据，不能为满足规则而编造证据。`;
 }
 
 export const RULE_MODES={forbid:'不得包含词句',require:'必须包含词句',manual:'人工核对要求'};
@@ -22,10 +23,14 @@ export function normalizeStandardRules(rules){
     ids.add(id);return {id,title:title.trim(),rule:rule.trim(),mode,severity};
   });
 }
-const standardText=content=>['title','cover','coverLayout','body','hook','shots','imagePlan','cta'].map(key=>typeof content?.[key]==='string'?content[key]:'').join('\n');
+const standardText=content=>['title','cover','coverLayout','body','hook','shots','imagePlan','cta','caption'].map(key=>typeof content?.[key]==='string'?content[key]:'').join('\n');
 export function standardRuleChecks(content,standards){
+  // Production instructions cannot satisfy a required signature. Legacy
+  // forbidden words still cover the whole draft, including internal notes.
   const text=standardText(content);
-  return (standards?.rules||[]).map(r=>({...r,status:r.mode==='manual'?'review':(r.mode==='forbid'?text.includes(r.rule):!text.includes(r.rule))?'issue':'pass'}));
+  const pages=content?.format==='video'||content?.hook||content?.cta?'':normalizeImageDraft({shots:content?.shots}).shots;
+  const visible=[content?.title,content?.cover,content?.body,content?.caption,pages].filter(Boolean).join('\n');
+  return (standards?.rules||[]).map(r=>({...r,status:r.mode==='manual'?'review':(r.mode==='forbid'?text.includes(r.rule):!visible.includes(r.rule))?'issue':'pass'}));
 }
 export function automaticStandardBlocks(content,standards){
   return standardRuleChecks(content,standards).filter(r=>r.severity==='block'&&r.status==='issue').map(r=>`创作规则「${r.title}」：${RULE_MODES[r.mode]}「${r.rule}」`);

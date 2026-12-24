@@ -21,6 +21,8 @@ try{
  await addNote('customer','报价包括安装费用吗？','已匿名的客户咨询');await addNote('answer','报价单明确列出安装项目及费用。','本业务报价流程');
  const discovered=page.waitForResponse(r=>r.url().endsWith('/api/problem-observation/discover'));await panel.getByRole('button',{name:'帮我找值得讲的问题'}).click();assert.equal((await discovered).status(),200);
  const card=panel.locator('[data-observed-problem]').first();await card.getByRole('heading',{name:'报价是否包含安装'}).waitFor();assert.equal(await card.locator('[data-cm=observe-collect]').count(),0);
+ await card.locator('summary').first().click();
+ await card.getByText('后续未知',{exact:true}).first().waitFor();
  await card.getByText('核对核心答案与收获',{exact:true}).click();const review=card.locator('form').filter({has:page.locator('[name=operation][value=review]')});await review.locator('[name=question]').fill('报价包含哪些安装费用');await review.locator('[name=confirmed]').check();
  const reviewed=page.waitForResponse(r=>r.url().endsWith('/api/problem-observation'));await review.getByRole('button',{name:'保存核对，准备创作'}).click();assert.equal((await reviewed).status(),200);
  const collected=page.waitForResponse(r=>r.url().endsWith('/api/topic-board'));await card.locator('[data-cm=observe-collect]').click();assert.equal((await collected).status(),200);

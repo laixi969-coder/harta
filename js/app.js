@@ -6,14 +6,14 @@ import { initPlatformDataSettings, openPlatformDataSettings } from './platform-d
 import { openAcquisitionPage, acquisitionActiveSection, resumeAcquisitionRoute } from './openfind-workbench.js';
 import { installCommerceUI, renderCommerceUI, writeSavedTopic, resumeOpenFindHandoff, setContentWorkspaceTab, contentWorkspaceTab, preserveCommerceDrafts } from './commerce-ui.js';
 import { installResponsiveNavigation } from './responsive-navigation.js';
-import {productionInventory} from './image-pages.js';
+import {productionInventory,normalizeImageDraft} from './image-pages.js';
 import { renderGrowthSettings, renderPostGrowth, renderProduction, installGrowthUI, SIMPLE_GOALS } from './growth-ui.js';
 import { installAcquisitionUI, renderAcquisitionUI, refreshAcquisition, openPublication, openAcquisitionContext } from './acquisition-ui.js';
 import { renderRecommendation, renderMaterialSuggestion, renderCreationPlan } from './content-plan.js';
 import { GROWTH_GOALS, growthGoal } from './growth.js';
 import { arrangeWorkspace, arrangeContentReader } from './customer-workspace.js';
 import { CUSTOMER_STAGES, customerStage } from './customer-stage.js';
-import { deliveryFields, platformKind, titleCount } from './platform-content.js';
+import { deliveryFields, platformKind, titleCount, isVideoPost, publicationCopy, instructionLeak } from './platform-content.js';
 import { installKeywordComparison } from './keyword-comparison-ui.js';
 import { keywordLibraryView } from './keyword-library-view.js';
 import { attributionEntries, customerAttributions, platformOutcomes, shellFeedbackKey } from "./acquisition.js";
@@ -1468,11 +1468,13 @@ function renderToday() {
             const k = shellKey(s.name, idx, f.key);
             const text = edited(pack, k, item[f.key] || '');
             const meta = contentItemMeta(pack, k, { kind: "shell", group:pack.origin?.mode==='organic'?Object.keys(pack.copies||{})[idx]||'':'', platform: s.name, text, risky: !text || contentRisk(pack, text, hardRows) });
+            const pageText=f.key==='shots' && pack.origin?.format==='image'?normalizeImageDraft({shots:text}):null;
+            const copyText=pageText ? (pageText.unresolvedPages?.length?'':pageText.shots) : instructionLeak(text)?'':text;
             const meter=platformKind(s.name)==='xiaohongshu' && f.key==='title' ? ` · ${titleCount(text)}/20字` : '';
             return `<div class="line-row${isContentPack ? " content-shell-row" : ""}"${present.length > 1 ? ' style="margin-top:8px"' : ""} data-line="${encodeURIComponent(k)}" data-field="${esc(f.key)}" ${isContentPack ? meta.attrs : ""}>
               ${isContentPack ? `<div class="content-shell-main">${contentPick(meta, `选择 ${s.name} 第 ${idx + 1} 条${f.label}`)}<div>` : "<div>"}<p class="field-k">${esc(f.label)}${esc(meter)}</p><p class="line-text asis">${esc(text)}</p>${!text ? '<p class="meta">缺少此字段，请补齐或重新生成。</p>' : ''}</div>
               <div class="acts-inline">
-                ${copyButton(text, "复制", isContentPack ? meta.key : "")}
+                ${copyButton(blockedTexts.has(text)?'':copyText, "复制", isContentPack ? meta.key : "")}
                 <button type="button" class="textish" data-edit="${encodeURIComponent(k)}">编辑</button>
                 ${isContentPack ? contentStateMark(meta.workflow) : ""}
               </div>
@@ -1528,10 +1530,12 @@ function renderToday() {
     document.getElementById('copies').innerHTML=`<div class="sleeves">${shells.flatMap(s=>s.lines.map((raw,index)=>{
       const item=typeof raw==='string'?{title:raw}:raw || {};
       const title=edited(pack,shellKey(s.name,index,'title'),item.title || '缺少标题');
-      const fullText=[title,edited(pack,shellKey(s.name,index,'body'),item.body || '')].filter(Boolean).join('\n\n');
-      const copyPost=publishBlocked ? '<button type="button" class="btn" disabled>修改后可复制</button>' : `<button type="button" class="btn" data-copy="${encodeURIComponent(fullText)}" data-copy-whole-post="${esc(shellFeedbackKey(pack.id,s.name,index))}">复制标题和正文</button>`;
+      const format=pack.origin?.format,video=isVideoPost(s.name,format);
+      const field=video?'caption':'body';
+      const fullText=publicationCopy(s.name,format,{title,[field]:edited(pack,shellKey(s.name,index,field),item[field] || '')});
+      const copyPost=publishBlocked || !fullText ? '<button type="button" class="btn" disabled>修改后可复制</button>' : `<button type="button" class="btn" data-copy="${encodeURIComponent(fullText)}" data-copy-whole-post="${esc(shellFeedbackKey(pack.id,s.name,index))}">${video?'复制发布文案':'复制标题和正文'}</button>`;
 
-      return `<article class="sleeve sleeve-across" data-content-container><div class="sleeve-tab"><span><i class="sleeve-num">${index+1}</i>${esc(title)}</span><span>${esc(s.name)} · 完整内容</span></div><div class="sleeve-body">${renderRecommendation(pack,s.name,index)}<div class="acts">${copyPost}</div>${platBlock({...s,lines:[raw],offset:index},'is-main')}${renderPostGrowth(mine.id,pack,s.name,index,state.workspace.acquisition?.accounts || [],state.workspace.acquisition?.publications || [],state.workspace.acquisition?.leads || [],false,mine.growthGoal,state.workspace.acquisition?.signals || [],state.workspace.acquisition?.works || [])}</div></article>`;
+      return `<article class="sleeve sleeve-across" data-content-container><div class="sleeve-tab"><span><i class="sleeve-num">${index+1}</i>${esc(title)}</span><span>${esc(s.name)} · 完整内容</span></div><div class="sleeve-body">${renderRecommendation(pack,s.name,index)}<div class="acts">${copyPost}</div>${platBlock({...s,lines:[raw],offset:index},'is-main')}${renderPostGrowth(mine.id,pack,s.name,index,state.workspace.acquisition?.accounts || [],state.workspace.acquisition?.publications || [],state.workspace.acquisition?.leads || [],false,mine.growthGoal,state.workspace.acquisition?.signals || [],state.workspace.acquisition?.works || [],mine)}</div></article>`;
     })).join('')}</div>${renderMaterialSuggestion(pack)}`;
     platBox.innerHTML='';
   }

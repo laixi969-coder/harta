@@ -121,7 +121,7 @@ export function customerHub(ui){
     const totals={newPeople:groups.reduce((n,g)=>n+g.newPeople,0),effective:r.total,won:r.won};
     const row=g=>{
       const values=[['新增客户',g.newPeople],['联系 / 回应',g.sent+' / '+g.responded],['联系率 / 回应率',rate(g.sent,g.newPeople)+' / '+rate(g.responded,g.sent)],
-        ['首次有效',g.effective],['成交',g.won],['投入（元）',cost(g.cost)],['人工（分钟）',cost(g.minutes)],['每位有效（元）',g.effective&&g.cost!=null?cost(g.cost/g.effective):'—']];
+        ['首次有效',g.effective],['成交',g.won],['投入（元）',cost(g.cost)],['人工（分钟）',cost(g.minutes)],['每位有效（元）',cost(g.perCost)],['每位有效（分钟）',cost(g.perMinutes)]];
       return `<details class="hub-source" data-cm-detail="${esc(c.id+':source:'+g.key)}">
         <summary><span class="hub-source-title"><small>${esc(g.path)}</small>${esc(g.label)}</span>
         <span class="hub-bar" aria-hidden="true"><i style="width:${peak?100*g[metric]/peak:0}%"></i></span>
@@ -139,7 +139,7 @@ export function customerHub(ui){
     ${more.length?`<details data-cm-detail="${esc(c.id)}:more-sources"><summary>更多来源 · ${more.length}</summary>${more.map(row).join('')}</details>`:''}</div>
     ${panel('spend','补记投入',form('hub-spend',select('sourceKey','来源',groups.map(g=>[g.key,g.label]))+field('cost','本次费用（元）','',false)+field('minutes','本次人工分钟','',false)+submit('计入今日投入')))}`:''}
     ${r.exclusions.length?`<p>排除原因　${r.exclusions.map(([key,n])=>esc(key)+' '+n).join(' · ')}</p>`:''}
-    <details data-cm-detail="${esc(c.id)}:report-help"><summary>建议与统计口径</summary><p>${esc(r.suggestion)}</p><p>按首次可追溯来源去重。新增按建档时间，联系和回应仅看这批新增客户，回应只计同一会话发送后的来信，不计独立留资或仅有同步时间的消息。联系率按新增人数计算，回应率按已联系人数计算。首次有效按评定达标与渠道可联系两项都满足的时间，留资本身不计，撤销或停止联系后不计。成交按登记时间。投入按本期补记，缺失显示 —。${r.latency==null?'':'本期最快从建档到有效 '+Math.ceil(r.latency/60000)+' 分钟。'}</p></details></section>`;
+    <details data-cm-detail="${esc(c.id)}:report-help"><summary>建议与统计口径</summary><p>${esc(r.suggestion)}</p><p>每项结果只归到发生时已有的最早来源，按人去重。新增按建档时间，联系和回应仅看这批新增客户，回应只计同一会话发送后的来信。联系率按新增人数计算，回应率按已联系人数计算。首次有效按评定达标与渠道可联系两项都满足的时间，停止联系或撤销后不计，重新达标重新计时。成交按登记时间。每位有效的费用和用时按本期登记投入除以首次有效人数，缺失显示 —。${r.latency==null?'':'本期最快从建档到有效 '+Math.ceil(r.latency/60000)+' 分钟。'}</p></details></section>`;
   }
   function click(act,id,cId){
     if(act==='hub-metric'&&Object.hasOwn(metrics,id))selectedMetric=id;

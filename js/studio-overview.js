@@ -1,3 +1,4 @@
+import {reviewContextText} from './outcome-context.js';
 import {GROWTH_GOALS,METRICS,growthGoal} from './growth.js';
 import {latestOutcomes} from './creator-review.js';
 import {opportunities} from './opportunity-queue.js';
@@ -20,7 +21,8 @@ export function studioAcquisitionOverview(customer,acquisition={},contentStates=
   const goal=growthGoal(customer),metrics=GROWTH_GOALS[goal].metrics||[GROWTH_GOALS[goal].metric];
   const observations=latestOutcomes(customer).map(item=>item.row).filter(row=>row.goal===goal&&row.start&&row.end&&metrics.some(m=>Number.isFinite(row.metrics?.[m]))).sort((a,b)=>b.end.localeCompare(a.end)||String(b.recordedAt||'').localeCompare(String(a.recordedAt||'')));
   const result=observations[0];
-  const outcome=result?`<div class="studio-path-result"><strong>${esc(result.metrics[metrics.find(m=>Number.isFinite(result.metrics[m]))])}</strong><span>${esc(METRICS[metrics.find(m=>Number.isFinite(result.metrics[m]))])}</span></div><p class="studio-outcome-source">${metrics.length>1?esc(metrics.map(m=>METRICS[m]+' '+(result.metrics[m]??'未登记')).join(' · '))+'<br>':''}${esc([result.content?.title,result.platform,result.accountName||'账号未登记',result.start+' 至 '+result.end,result.source||'来源未登记'].filter(Boolean).join(' · '))}</p>`:`<p class="studio-lane-empty">${esc(metrics.map(m=>METRICS[m]).join(' / '))}待登记</p>`;
+  const outcome=result?`<details><summary>${esc(metrics.map(m=>METRICS[m]+' '+(result.metrics[m]??'未登记')).join(' · '))} · ${esc(result.start)} 至 ${esc(result.end)}</summary>
+    <p class="studio-outcome-source">${esc([result.content?.title,result.platform,result.accountName||'账号未登记',result.source||'来源未登记',reviewContextText(result)].filter(Boolean).join(' · '))}</p></details>`:'';
   const coverage=weeklyCalendarCoverage(calendarItems(customer,contentStates).items,calendarWeek()),scheduled=coverage.reduce((sum,row)=>sum+row.image+row.video+row.article+row.live+row.unknown,0);
   const summary=(path,name,total)=>`<div class="hub-lane-total">
     <span>当前有效 <b>${path.qualified}</b></span>
@@ -40,7 +42,7 @@ export function studioAcquisitionOverview(customer,acquisition={},contentStates=
     <article class="studio-lane studio-lane-content">
       <header><h2>内容获客</h2><span class="studio-path-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg></span></header>
       ${summary(r.paths.content,'已发布',r.published)}
-      ${result?'<details><summary>最近登记的作品效果</summary>'+outcome+'</details>':''}
+      ${outcome}
       ${(customer.demandTopics||[]).filter(t=>t.title&&!packs.some(p=>p.origin?.readerQuestion===t.title)).slice(0,1).map(t=>`<div class="studio-topic"><h3>可用选题</h3><div class="topic-row"><strong>${esc(t.title)}</strong>${action('write-topic','用这条创作',t.id)}</div></div>`).join('')}
       <div class="studio-recent-works">${recent.map(p=>{const preview=studioPackPreview(id,p);return `<button type="button" class="studio-work" data-cm="open-pack" data-id="${esc(p.id)}">${preview.url?`<img src="${esc(preview.url)}" width="60" height="80" alt="${esc(preview.title)}的已保存素材">`:'<span class="studio-no-cover" aria-hidden="true">文稿</span>'}<span><strong>${esc(preview.title)}</strong><small>${esc(preview.platform||'平台待选择')}</small></span><span aria-hidden="true">↗</span></button>`;}).join('')}</div>
       ${scheduled?`<section class="studio-week-plan" aria-label="本周内容安排">${esc(weeklyJobSuggestion(coverage))}</section>`:''}

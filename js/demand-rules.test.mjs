@@ -19,4 +19,28 @@ it('keeps veterinary service searches distinct from unrelated adoption posts and
   expect(topicRelevant('无偿领养','重庆猫咪领养')).toBe(true);
   expect(demandKeywords({city:'重庆',hunt:'宠物医院'})).toContain('重庆 猫咪绝育 多少钱');
   expect(demandKeywords({city:'杭州',hunt:'家装'}).every(k=>k.startsWith('杭州'))).toBe(true);
+  expect(demandKeywords({city:'杭州',hunt:'宠物摄影'})).toContain('杭州 宠物摄影 怎么预约');
+});
+
+it('distinguishes delivery conditions from actual refusals across acquisition and review',async()=>{
+  const {intentScore}=await import('./demand-assessment.js');
+  const query='如果周五送不到我就不买了，请问能送到吗？';
+  const date=new Date(now).toISOString();
+  for(const body of ['旧柜拉篮遇到合页就卡住，单独拆换行不行？','宽度不到三十厘米还能放进去么']) {
+    expect(intentScore(body,date,'',now).score).toBeGreaterThan(intentScore('求链接',date,'',now).score);
+  }
+  expect(intentScore('解决了，谢谢',date,'',now).intentType).toBe('resolved');
+  expect(intentScore('想问下解决了吗？',date,'',now).intentType).not.toBe('resolved');
+  expect(demandLanguage(query).resolved).toBeFalsy();
+  expect(intentScore(query,date,'',now).intentType).not.toBe('resolved');
+  for(const s of ['我已选了别家','如果不能就不买了。现在已经下单','如果送不到就不买了，后来我不买了']){
+    expect(demandLanguage(s).resolved).toBeTruthy();
+    expect(intentScore(s,date,'',now).intentType).toBe('resolved');
+  }
+  for(const s of ['有没有优惠？','请问怎么收费？','多少钱']) {
+    const result=intentScore(s,date,'',now);
+    expect(result.recommended).toBe(false);
+    expect(result.limitations.join()).toContain('仅有问价');
+  }
+  expect(intentScore(query,date,'治疗',now).stage).toBe('restricted');
 });

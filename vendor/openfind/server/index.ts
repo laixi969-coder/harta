@@ -734,6 +734,7 @@ const draftSchema = z.object({
   visibility: z.enum(['public', 'private']),
   accountId: z.string().min(1),
   productionNotes: z.string().max(120_000).optional(),
+  productionShots: z.string().max(12_000).optional(),
   hartaSource: z.object({creativeVersionId:z.string().uuid().optional(),customerId:z.string().min(1).max(200),packId:z.string().min(1).max(200),platform:z.enum(['小红书','抖音']),index:z.number().int().min(0).max(10000),draftVersion:z.number().int().min(1),sourceRevision:z.string().regex(/^[a-f0-9]{64}$/),basisRevision:z.string().regex(/^[a-f0-9]{64}$/).optional()}).optional(),
 });
 app.post('/api/drafts', (req, res) => {

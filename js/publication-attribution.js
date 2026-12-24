@@ -1,10 +1,18 @@
 import { isRealEvidence, isResearchComment } from './evidence-kind.js';
+import { contactIdentity } from './contact-boundaries.js';
+
+export function publicationPrecedes(publishedAt, interactionAt) {
+  return Date.parse(publishedAt) <= Date.parse(interactionAt);
+}
+export const commentTime = s => s.publishedAt || s.collectedAt || s.review?.at;
+
 // Count locally recorded evidence only; manual inquiries and imported comments
 // can describe the same interaction and must not be added together.
-export function publicationAttributionCounts(publicationId, customerId, leads=[], signals=[], works=null) {
+export function publicationAttributionCounts(publicationId, customerId, leads=[], signals=[], works=null, publishedAt) {
   const realLeads=leads.filter(l=>l.customerId===customerId && isRealEvidence(l));
-  const leadIds=new Set(realLeads.map(l=>l.id));
-  const messages=realLeads.flatMap(l=>(l.messages||[]).filter(m=>isRealEvidence(m)&&m.direction==='inbound'&&m.publicationId===publicationId).map(m=>({leadId:l.id,message:m})));
-  const comments=signals.filter(s=>s.customerId===customerId && s.status==='confirmed' && leadIds.has(s.leadId) && isResearchComment(s,works) && s.publicationAttribution?.publicationId===publicationId);
-  return {messages:messages.length,contacts:new Set(messages.map(m=>m.leadId)).size,comments:comments.length,commentContacts:new Set(comments.map(s=>s.leadId)).size};
+  const people=new Map(realLeads.map(l=>[l.id,contactIdentity(l)]));
+  const valid=at=>publishedAt===undefined || publicationPrecedes(publishedAt,at);
+  const messages=realLeads.flatMap(l=>(l.messages||[]).filter(m=>isRealEvidence(m)&&m.direction==='inbound'&&m.publicationId===publicationId&&valid(m.receivedAt)).map(()=>people.get(l.id)));
+  const comments=signals.filter(s=>s.customerId===customerId && s.status==='confirmed' && people.has(s.leadId) && isResearchComment(s,works) && s.publicationAttribution?.publicationId===publicationId && valid(commentTime(s)));
+  return {messages:messages.length,contacts:new Set(messages).size,comments:comments.length,commentContacts:new Set(comments.map(s=>people.get(s.leadId))).size};
 }

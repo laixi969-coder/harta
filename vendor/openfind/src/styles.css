@@ -4173,6 +4173,22 @@ blockquote {
   max-height: 300px;
   margin-bottom: 14px;
 }
+.footage-review {
+  text-align: left;
+  margin-bottom: 14px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.footage-review summary { cursor: pointer; }
+.footage-shot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.footage-shot > :last-child { flex: 1 1 150px; overflow-wrap: anywhere; }
 .editor-original-options {
   display: flex;
   gap: 12px;

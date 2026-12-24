@@ -1,5 +1,5 @@
 import { isRealEvidence } from './evidence-kind.js';
-import { reachableAt, blockedContactIdentities, contactIdentity, conversationHold, verifiedLeadSignal } from './contact-boundaries.js';
+import { reachableAt, blockedContactIdentities, contactIdentity, conversationHold, pendingRefusals, verifiedLeadSignal } from './contact-boundaries.js';
 export {contactIdentity} from './contact-boundaries.js';
 
 export const FIT = {unknown:'尚未核实', yes:'符合本业务条件', no:'已确认不适配'};
@@ -66,7 +66,7 @@ export function qualificationDirectory(acquisition = {}, customerId, now = Date.
   }
   const policy = qualificationPolicy(acquisition, customerId);
   const contacts = new Map();
-  const leads=scoped('leads'), blockedIdentities=blockedContactIdentities(acquisition,customerId,leads,signals);
+  const leads=scoped('leads'), blockedIdentities=blockedContactIdentities(acquisition,customerId,leads,signals,pendingRefusals(acquisition,customerId,now));
   for (const lead of leads) {
     const linkedSignals = [...new Set(lead.signalIds || [])].map(id => signals.get(id)).filter(s => s && (!s.leadId || s.leadId === lead.id));
     const incoming = (lead.messages || []).filter(m => m.direction === 'inbound' && isRealEvidence(m));
@@ -125,10 +125,28 @@ export function qualificationDirectory(acquisition = {}, customerId, now = Date.
   return {policy,contacts};
 }
 
-export function meetsEffectiveCondition(facts,policy) {
-  return Boolean(facts && !facts.cleared && facts.note?.trim() && facts.policyRevision === policy.revision
+function qualified(facts,condition,actions) {
+  return Boolean(facts && !facts.cleared && facts.note?.trim()
     && facts.fit === 'yes' && facts.need === 'specific' && time(facts.observedAt)
-    && (policy.effectiveCondition === 'fit-need' || policy.actions.includes(facts.commitment)));
+    && (condition === 'fit-need' || actions?.includes(facts.commitment)));
+}
+
+export function meetsEffectiveCondition(facts,policy) {
+  return facts?.policyRevision === policy.revision && qualified(facts,policy.effectiveCondition,policy.actions);
+}
+
+// Historical reporting uses the standard recorded with each assessment.
+// A withdrawal ends just that need's run. Repeated confirmations keep its start.
+export function qualificationStarts(lead, now=Date.now()) {
+  const starts=new Map();
+  for (const e of lead.events || []) {
+    if (e.type!=='qualification' || !isRealEvidence(e)) continue;
+    const at=time(e.at), scope=e.opportunityId||'';
+    if (!at || at>now) continue;
+    if (!qualified(e.assessment,e.effectiveCondition,e.qualifiedActions)) starts.delete(scope);
+    else if (!starts.has(scope)) starts.set(scope,at);
+  }
+  return starts;
 }
 
 // The commercial stage records sales activity. Qualification requires current facts.

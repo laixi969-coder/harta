@@ -1,5 +1,6 @@
 import { demandLanguage, demandTime } from './demand-rules.js';
-export const qualificationVersion = 'intent-rules-4';
+import { refusedContact } from './contact-boundaries.js';
+export const qualificationVersion = 'intent-rules-5';
 /** @returns {import('../vendor/openfind/shared/types.ts').LeadAssessment} */
 export function intentScore(
   body,
@@ -35,10 +36,10 @@ export function intentScore(
     );
   const sharedDemand = demandLanguage(body);
   const resolved = sharedDemand.resolved ||
-    /(?:已经|刚刚|刚|早就|已)(?:买到|买了|买好|购买|下单|预约|解决|找到|选好)|我买了|买好了|解决了|不用了|不需要了|不买了|不想买|不打算买|不要链接|不用给.{0,2}链接|不问价|已成交|我买的.{0,30}(?:残留|怎么|问题|坏)/.exec(
+    /我买了|我买的.{0,30}(?:残留|怎么|问题|坏)/.exec(
       text.replace(/(?:还没|没|未)买/g, '尚未购'),
     );
-  const seller = sharedDemand.seller || /加我|私我|看我主页|看主页|厂家直销|我这有|我家有|专业代办/.exec(text);
+  const seller = sharedDemand.seller;
   const path = sharedDemand.purchasePath ||
     /链接.{0,6}(?:给|发|分享)|(?:有|给|发).{0,4}链接(?:吗|么|[?？])|(?:求|蹲)个?链接|(?:在)?哪(?:里|儿)?买(?:的|到)?|怎么预约|如何预约|怎么买|想订|想下单|求联系方式|怎么联系|^.{0,16}链接[?？!！。]?$/.exec(
       text,
@@ -84,7 +85,8 @@ export function intentScore(
             ? 'interest'
             : 'discussion';
   if (sharedDemand.scenario && !costComparison) {
-    evidence.push({ label:'具体适配、交付或替换需求，仍需核对条件', excerpt:sharedDemand.scenario[0], points:15 });
+    // With equal recency a specific constraint outranks a bare request for a link (+20).
+    evidence.push({ label:'具体适配、交付或替换需求，仍需核对条件', excerpt:sharedDemand.scenario[0], points:25 });
   }
   if (plannedPurchase)
     evidence.push({ label: '本人明确表达前往采购的计划，未证实下单', excerpt: body, points: 10 });
@@ -116,6 +118,10 @@ export function intentScore(
   if (seller) {
     exclusions.push(`疑似推广而非购买咨询：${seller[0]}`);
     intentType = 'discussion';
+  }
+  if (refusedContact({}, [{text}])) {
+    exclusions.push('本人已明确拒绝联系');
+    intentType = 'resolved';
   }
   if (sensitive) {
     exclusions.push('涉及健康等敏感主题，不建立个人营销画像；仅作公开内容研究');
@@ -184,13 +190,36 @@ export function commentThread(c, comments) {
   );
   let root = c;
   const seen = new Set([c.id]);
+  const byId = new Map(scoped.map(x => [x.id,x]));
   for (let i = 0; i < 8 && root.parentId; i++) {
-    const parent = scoped.find((x) => x.id === root.parentId);
+    const parent = byId.get(root.parentId);
     if (!parent || seen.has(parent.id)) break;
     seen.add(parent.id);
     root = parent;
   }
-  return { root, replies: scoped.filter((x) => x.parentId === root.id && x.id !== c.id) };
+  // Some platforms nest the buyer's follow-up underneath the seller's reply.
+  const replies = scoped.filter(x => {
+    if (x.id === c.id || x.id === root.id) return false;
+    let parent = x.parentId;
+    for (let i = 0; i < 8 && parent; i++) {
+      if (parent === root.id) return true;
+      parent = byId.get(parent)?.parentId;
+    }
+    return false;
+  });
+  return { root, replies };
+}
+
+// Only a later statement by this author in this conversation closes the
+// request. Never infer completion from the seller's answer or a namesake.
+export function laterDecision(c, replies, now) {
+  const start = Date.parse(c.createdAt);
+  if (!c.authorId || !Number.isFinite(start)) return;
+  return replies.find(x => {
+    const at = Date.parse(x.createdAt);
+    return x.authorId === c.authorId && at > start && at <= now &&
+      (refusedContact({}, [{text:x.body}]) || demandLanguage(x.body).resolved);
+  });
 }
 /** @param {import('../vendor/openfind/shared/types.ts').Comment} c
  * @param {import('../vendor/openfind/shared/types.ts').Note} [note]
@@ -230,6 +259,13 @@ export function assessComment(c, note, now = Date.now(), comments = []) {
       reason,
       exclusions: [...result.exclusions, reason],
     };
+  }
+  const decision = !result.exclusions.length && laterDecision(c, replies, now);
+  if (decision) {
+    const reason = '同一人在后续回复中已结束这次需求或明确拒绝联系';
+    return {...result, stage:'resolved', intentType:'resolved', recommended:false, score:0, reason,
+      verdict:'需求已结束或拒绝联系', exclusions:[reason],
+      threadEvidence:[...result.threadEvidence,{commentId:decision.id,role:'本人后续回应',text:decision.body}]};
   }
   if (
     !result.exclusions.length &&

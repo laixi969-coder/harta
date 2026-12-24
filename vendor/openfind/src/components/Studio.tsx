@@ -1,4 +1,5 @@
 import {StudioStandards} from './StudioStandards';
+import {footageReview,legacyVideoShots} from '../../../../js/video-shots.js';
 import { MediaGallery, MediaImage } from './Media';
 import { useState, useRef, useEffect } from 'react';
 import {
@@ -203,7 +204,47 @@ export function Studio() {
     </>
   );
 }
-export type ProductionSeed = {title:string; body:string; productionNotes?:string; platform:Platform; kind:'image'|'video'; images:string[]; hartaSource:HartaSource};
+export type ProductionSeed = {title:string; body:string; productionNotes?:string; productionShots?:string; platform:Platform; kind:'image'|'video'; images:string[]; hartaSource:HartaSource};
+
+function FootagePreview({src,shots}:{src?:string;shots:string}) {
+  const player=useRef<HTMLVideoElement>(null);
+  const [duration,setDuration]=useState<number|null>(null);
+  const [failed,setFailed]=useState(false);
+  const {rows,planned,actual,delta}=footageReview(shots,duration);
+  const seconds=(n:number)=>Number(n.toFixed(2))+' 秒';
+  const seek=(start:number|null)=>{
+    const video=player.current;
+    if(start==null||!video||!Number.isFinite(video.duration)||start>=video.duration)return;
+    video.pause();
+    video.currentTime=start;
+  };
+  return <>
+    <video src={src} controls playsInline ref={player} preload="metadata"
+      onDurationChange={event=>setDuration(event.currentTarget.duration)}
+      onError={()=>{setFailed(true);setDuration(null);}} />
+    <details className="footage-review">
+      <summary>核对成片与分镜</summary>
+      <p role="status">
+        {failed||!src?'浏览器无法读取这段视频，请核对文件格式。':actual==null?'正在读取成片时长…':'成片 '+seconds(actual)}
+        {planned!=null&&' · 分镜至 '+seconds(planned)}
+        {delta!=null&&delta!==0&&(' · 成片'+(delta>0?'长 ':'短 ')+seconds(Math.abs(delta)))}
+      </p>
+      {!rows.length?<p>未带入分镜。</p>:<>
+        {planned==null&&<p>分镜时间不完整或有重叠，仅可定位有明确时间的镜头。</p>}
+        {rows.map(row=>{
+          const label=`第 ${row.index} 镜`;
+          return <div className="footage-shot" key={row.index}>
+            {row.seekable&&row.start!=null
+              ?<button type="button" className="btn" aria-label={`定位到${label}`} onClick={()=>seek(row.start)}>{label} · {seconds(row.start)}</button>
+              :<span>{label}</span>}
+            <span>{row.visual}{row.truncated&&<strong>{row.seekable?' · 末段超出成片':' · 超出成片'}</strong>}</span>
+          </div>;
+        })}
+      </>}
+    </details>
+  </>;
+}
+
 export function Editor({
   note,
   draft: initial,
@@ -219,6 +260,7 @@ export function Editor({
   const source = note || data.notes.find((n) => n.id === initial?.noteId);
   const hartaSource = initial?.hartaSource || seed?.hartaSource;
   const productionNotes = initial?.productionNotes ?? seed?.productionNotes ?? '';
+  const productionShots = initial?.productionShots ?? seed?.productionShots ?? legacyVideoShots(productionNotes);
 
   const [platform, setPlatform] = useState<Platform>(
     initial?.platform || seed?.platform || source?.platform || data.settings.platform || 'xiaohongshu',
@@ -291,6 +333,7 @@ export function Editor({
       origin: source ? 'clone' : 'original',
       hartaSource: initial?.hartaSource || seed?.hartaSource,
       productionNotes: productionNotes || undefined,
+      productionShots: productionShots || undefined,
     });
     setSaved(d);
     setDirty(false);
@@ -408,7 +451,7 @@ export function Editor({
         <section className="editor-assets">
           {kind === 'video' && (
             <div className="video-uploader">
-              {video && <video src={mediaUrl(video)} controls />}
+              {video && <FootagePreview key={video} src={mediaUrl(video)} shots={productionShots} />}
               <button
                 className="btn"
                 disabled={!!busy}

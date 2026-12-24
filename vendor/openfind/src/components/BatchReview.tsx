@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, hartaHandoff, saveFile } from '../api';
 
-type Decisions = {commentId:string;noteId?:string;reviewable:boolean;quote:string; current:number; trial:number; reason:string; fit:string; verdict:string};
-type Side = {total:number; judged:number; hits:number};
-type Review = {basis:string;revision:number; total:number; done:number; seconds:number; completed:boolean;
+type Decisions = {commentId:string;noteId?:string;reviewable:boolean;missed:boolean;quote:string; current:number; trial:number; reason:string; fit:string; verdict:string};
+type Side = {total:number; judged:number; hits:number;firstRank:number|null;firstSeconds:number|null};
+type Review = {basis:string;revision:number; total:number; done:number; seconds:number|null; completed:boolean;
   next:{id:string; quote:string; title:string}|null;
   results:{current:Side;trial:Side;sampled:number;sampleJudged:number;sampleHits:number;rejected:number;excludedReasons:Record<string,number>;decisions:Decisions[]}|null};
 type Batch = {id:string;keyword:string;createdAt:string;count:number;api:number|null;model:number|null;minutes:number|null;timeRevision:number;firstMinutes:number|null;perApi:number|null;perMinutes:number|null};
@@ -69,13 +69,14 @@ function BatchReviewForm({flowId}:{flowId:string}) {
               seconds:Math.min(86400,(elapsed.current+(visibleSince.current?performance.now()-visibleSince.current:0))/1000)})}>{label}</button>)}
         </div></fieldset></article></>}
       {results && <>
-        <p role="status">{review.total?'已完成盲核':'本批无可核对评论'} · 已提交样本在本次查看中用时 {Math.round(review.seconds/6)/10} 分钟</p>
+        <p role="status">{review.total?'已完成盲核':'本批无可核对评论'} · 人工用时 {review.seconds==null?'未知':review.seconds+' 秒'}</p>
         {([['原排序',results.current],['优先匹配业务词',results.trial]] as const).map(([name,side])=>
-          <p key={name}>{name} · 前列 {side.total} 条，已判定 {side.judged} 条，值得核实 {side.hits} 条</p>)}
-        <p>共同排除 {results.rejected} 条，抽查 {results.sampled} 条，已判定 {results.sampleJudged} 条，其中值得核实 {results.sampleHits} 条。</p>
-        <details><summary>查看判断依据与匿名导出</summary><p>{review.basis} · 排序比较同一批评论；人工判断表示是否值得核实。</p>
+          <p key={name}>{name} · 前 {side.total} 条，已判定 {side.judged} 条，命中 {side.hits} 条
+            {side.firstRank!=null && <> · 第 {side.firstRank} 条首次命中，按排序回放用时 {side.firstSeconds==null?'未知':side.firstSeconds+' 秒'}</>}</p>)}
+        <p>共同排除 {results.rejected} 条，抽查 {results.sampled} 条，已判定 {results.sampleJudged} 条，发现遗漏 {results.sampleHits} 条。</p>
+        <details><summary>查看判断依据与匿名导出</summary><p>{review.basis} · 命中表示人工判断值得核实。回放用时按该排序累加每条盲核用时，实际有效联系人另计。遗漏仅限抽查项。</p>
           <p>{Object.entries(results.excludedReasons).map(([k,v])=>k+' '+v+' 条').join(' · ')||'没有排除项'}</p>
-          {results.decisions.map((d,i)=><article className="review-item" key={i}><blockquote>{d.quote}</blockquote><p>{d.verdict} · 原排序 {d.current||'前十以外'} / 业务词优先 {d.trial||'前十以外'}</p><small>{d.reason} · {d.fit}</small>{d.reviewable && d.noteId && <button type="button" className="btn" disabled={busy} onClick={()=>void openDemand(d)}>打开这条需求</button>}</article>)}
+          {results.decisions.map((d,i)=><article className="review-item" key={i}>{d.missed && <strong>抽查遗漏</strong>}<blockquote>{d.quote}</blockquote><p>{d.verdict} · 原排序 {d.current||'前十以外'} / 业务词优先 {d.trial||'前十以外'}</p><small>{d.reason} · {d.fit}</small>{d.reviewable && d.noteId && <button type="button" className="btn" disabled={busy} onClick={()=>void openDemand(d)}>打开这条需求</button>}</article>)}
           {(['qrels','current','trial'] as const).map((key,i)=><button type="button" className="btn" key={key} disabled={busy}
             onClick={async()=>{setBusy(true);try{const files=await api<Record<typeof key,string>>(endpoint,{action:'export',flowId});
               saveFile(new Blob([files[key]],{type:'text/plain'}),'harta-'+key+'.txt');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>

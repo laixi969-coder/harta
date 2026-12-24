@@ -5,7 +5,7 @@ globalThis.fetch=async(url,options)=>{
  const request=JSON.parse(options.body),user=request.messages.find(m=>m.role==='user')?.content||'',system=request.messages.find(m=>m.role==='system')?.content||'';
  fs.appendFileSync(path.join(process.cwd(),'data','topic-model-requests.jsonl'),JSON.stringify({user})+'\n');
  if(fs.existsSync(path.join(process.cwd(),'data','topic-model-fail')))return Response.json({choices:[{message:{content:'invalid fixture JSON'}}]});
- if(system.includes('为本业务找到值得讲清楚的问题')){
+ if(user.includes('\n输出 {"problems":[')){
   const input=JSON.parse(user.slice(0,user.indexOf('\n输出 '))),demand=input.sources.find(s=>s.kind==='customer'),answer=input.sources.find(s=>s.kind==='answer');
   const problems=demand?[{question:'报价是否包含安装',reader:'准备核对报价的客户',situation:'购买前核对费用',whyNow:'准备签约',coreAnswer:answer?'签约前逐项核对报价中的安装项目':'',takeaway:'知道要检查哪些项目',evidence:[{id:demand.id,quote:demand.text}],answerEvidence:answer?[{id:answer.id,quote:answer.text}]:[],angles:[{type:'judgment',title:'签约前核对安装报价',reason:'有真实提问与条款依据'}]}]:[];
   return Response.json({choices:[{message:{content:JSON.stringify({problems})}}]});

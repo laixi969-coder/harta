@@ -4,7 +4,7 @@ export function publicationChecks(platform, content = {}) {
   const cover = String(content.cover || '');
   const hook = String(content.hook || '');
   const cta = String(content.cta || '');
-  const body = String(content.body || '');
+  const body = [content.body,content.caption].filter(Boolean).join('\n');
   const text = `${title}\n${cover}\n${hook}\n${body}\n${cta}`;
   const checks = [];
   if (!body.trim()) checks.push('正文为空，请确认发布版本是否完整。');

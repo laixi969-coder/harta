@@ -1,12 +1,26 @@
+// Keep independent refusals and actual purchases in the same message.
+const conditionalDecline=/(?:如果|假如|要是|倘若|万一|若是)[^。！？!?\n]{1,40}?(?:就|那)(?:算了|(?:先|暂时)?不(?:买|订|签|下单|考虑)了?)/g;
+export const withoutConditionalDecision = text => text.replace(conditionalDecline,clause=>clause.replace(/(?:算了|不(?:买|订|签|下单|考虑)了?)$/,''));
+export const purchaseCondition = text => withoutConditionalDecision(text)!==text;
+
+// Remove conversational padding only. A size, deadline or booking request
+// accompanying a price question must survive as a separate buying signal.
+export function priceInquiry(value) {
+  const text=String(value).normalize('NFKC').trim()
+    .replace(/^(?:请问|问一下|一下|礼貌|这个|这款|大概|你好|您好|亲|老板|姐妹|[, ])+/, '')
+    .replace(/(?:老板|姐妹|谢谢|亲|[啊呀呢吗哦?!。~,\s])+$/, '');
+  return /^(?:多少钱(?:一[个件套米斤])?|什么价(?:格)?|多少一[个件套米斤]|(?:价格|费用|报价)(?:是?多少)?|求报价|求价|问价|怎么收费|怎么计费|有没有优惠|有优惠|有折扣|能便宜点?|可以便宜点?)$/.test(text);
+}
+
 // Shared by platform acquisition, saved evidence and the review queue.
 export function demandLanguage(value = '') {
   const text = String(value);
-  const resolved = /(?:已经|刚刚|刚|早就|已)(?:买到|买了|买好|购买|下单|预约|解决|找到|选好)|买好了|问题解决了|不用了|不需要了|不买了|不想买|不打算买|不要链接|不用给.{0,2}链接|不问价|已成交/.exec(text);
+  const resolved = /(?:已经|刚刚|刚|早就|已)(?:买到|买了|买好|购买|下单|预约|解决|找到|选好)|买好了|问题解决了|(?:^|[，,。！!\s])解决了(?:$|[，,。！!\s])|不用了|不需要了|不买了|不想买|不打算买|不要链接|不用给.{0,2}链接|不问价|已成交|先不签了|暂不签约|(?:已经|已|决定)(?:选了?|定了?|订了?|找了?|买了?)(?:别家|其他家|另一家)/.exec(withoutConditionalDecision(text));
   const seller = /加我|私我|看我主页|看主页|欢迎来店|源头工厂|承接批量|厂家直销|我这有(?:货|现货|售|卖|提供)|我家有(?:货|现货|售|卖|提供)|专业代办|专业承接|招代理|招商加盟|有的亲|发给你链接/.exec(text);
   const purchasePath = /链接.{0,3}(?:给|发)(?:我|一个|个|一下)|(?:有|给|发).{0,4}链接(?:吗|么|[?？])|(?:求|蹲)个?链接|(?:在)?哪(?:里|儿)?买(?:的)?|怎么预约|如何预约|怎么买|想订|想下单|求联系方式|怎么联系|(?:在哪个|在哪家)医院|(?:约|订)(?:的)?哪家/.exec(text);
-  const priceOnly = /^(?:请问|这个|这款|大概|你好|亲|[，, ])*(?:多少钱|什么价|多少(?:钱)?一[个件套]|价格多少|求价)[啊呀呢吗哦？?！!。~\s]*$/.test(text);
-  const scenario = /(?:想|要|需要|打算|能不能|能否).{0,10}(?:改造|换|改装|定制|上门|送达|安装|维修).{0,18}(?:吗|[?？]|能|可以|时间)|(?:能|可以|适合|支持).{0,8}(?:装下|放下|容纳|兼容|适配|送到|到货|上门|单独改|单独换|发货|赶上).{0,20}(?:吗|[?？]|今天|明天)|(?:有没有|求|想找|推荐).{0,14}(?:靠谱|替代|平替|换一家|师傅|能接单)|(?:换一家|找替代|求平替|求购|求助.{0,12}推荐)/.exec(text);
-  const demand = scenario || purchasePath || /多少钱|花多少|花了多少|求报价|报价多少|什么价|多少价|问价|价格多少|预算|费用多少|怎么收费|想买|想做|想订|想了解|准备买|准备装修|求推荐|想找|求购|需要一个|需要一套|哪里有卖|还没买|(?:看|选|去|找)(?:哪家|哪个|哪里|哪儿)|(?:有|求).{0,6}(?:推荐|靠谱)|\d+(?:\.\d+)?\s*(?:w|万|元|块).{0,8}(?:吗|么|[?？])/i.exec(text);
+  const priceOnly = priceInquiry(text);
+  const scenario = /(?:想|要|需要|打算|能不能|能否).{0,10}(?:改造|换|改装|定制|上门|送达|安装|维修).{0,18}(?:吗|[?？]|能|可以|时间)|(?:能|可以|适合|支持).{0,8}(?:装下|放下|放进去|容纳|兼容|适配|送到|到货|上门|单独改|单独换|发货|赶上).{0,20}(?:吗|么|[?？]|今天|明天)|(?:单独|只)(?:拆换|改装|更换|维修|换).{0,10}(?:行不行|可以吗|能做吗|能接吗)|(?:有没有|求|想找|推荐).{0,14}(?:靠谱|替代|平替|换一家|师傅|能接单)|(?:换一家|找替代|求平替|求购|求助.{0,12}推荐)/.exec(text);
+  const demand = scenario || purchasePath || (priceOnly && [text]) || /多少钱|花多少|花了多少|求报价|报价多少|什么价|多少价|问价|价格多少|预算|费用多少|怎么收费|想买|想做|想订|想了解|准备买|准备装修|求推荐|想找|求购|需要一个|需要一套|哪里有卖|还没买|(?:看|选|去|找)(?:哪家|哪个|哪里|哪儿)|(?:有|求).{0,6}(?:推荐|靠谱)|\d+(?:\.\d+)?\s*(?:w|万|元|块).{0,8}(?:吗|么|[?？])/i.exec(text);
   const urgent = /今天|明天|这周|本周|近期|最近|下周|急需|着急|马上|急急/.exec(text);
   return { resolved, seller, purchasePath, demand, urgent, scenario, priceOnly };
 }
@@ -20,7 +34,7 @@ export function demandTime(createdAt, now = Date.now()) {
 export function demandKeywords(business = {}) {
   const city = String(business.city || '').trim();
   const topic = String(business.hunt || business.pitch || '').trim();
-  const phrases = /宠物|动物|猫|狗/.test(topic + business.pitch)
+  const phrases = /(?:宠物|动物)(?:医院|诊所|医疗)|兽医/.test(topic)
     ? ['宠物医院 求推荐', '猫咪绝育 多少钱', '宠物体检 怎么预约']
     : [`${topic} 求推荐`, `${topic} 怎么收费`, `${topic} 怎么预约`];
   return [...new Set(phrases.map(p => `${city} ${p}`.trim()).filter(Boolean))].map(p => p.slice(0, 100));

@@ -12,14 +12,19 @@ export const proposals = () => ({
   platform: '小红书',
   rationale: '帮助业主核对条件，效果待验证',
   assets: [{ id: 'E1', sourceId: 'B2', quote: '只做厨房局部翻新', use: '限定业务范围，不推断工期' }],
-  candidates: Array.from({ length: 6 }, (_, i) => ({
+  candidates: [
+    ['拆除怎么算','按面积还是按项目','在报价单中标注拆除计量单位'],
+    ['工期怎么写','工作日与自然日','知道延误时先查哪条约定'],
+    ['旧件谁处理','拆运是否分开收费','列出要确认的搬运范围'],
+    ['橱柜怎么量','铰链位置和净宽','看清柜门与收纳盒的碰撞点'],
+    ['水电报价怎么比','按米和按点位','分开计量口径再核对数量'],
+    ['装修期间住哪里','每天能否恢复水电','根据停水时段安排住宿'],
+  ].map(([question,angle,payoff],i) => ({
     id: `C${i + 1}`,
     audience: '准备翻新的业主',
-    question: `核对事项${i + 1}`,
-    angle: `具体角度${i + 1}`,
+    question,angle,payoff,
     format: '清单',
-    payoff: '学会核对合同条件',
-    hook: '报价要怎么比',
+    hook: question,
     action: '和家人一起核对',
     production: '纸笔示意图',
     evidenceKind: 'guidance',
@@ -31,7 +36,7 @@ const item = (candidateId, title, body) => ({
   candidateId,
   title,
   body,
-  cover: '先看约定再决定',
+  cover: candidateId==='C5'?'按米还是按点位':'工作日还是自然日',
   coverLayout: '主题字居中，四周留白，配纸笔示意图',
   purpose: title,
   visual: '使用纸笔示意图，无需现场案例',
@@ -47,8 +52,8 @@ const item = (candidateId, title, body) => ({
   growth: {
     role: '提供可分享的核对方法',
     hookReason: '签约前的具体疑问',
-    actionReason: '和一起装修的家人核对',
-    hypothesis: '是否带来分享有待发布验证',
+    actionReason: '转给一起装修的家人，签约前共同核对这一项',
+    hypothesis: '对照同账号相同时间窗口，观察具体合同对照能否带来更多分享',
   },
 });
 export const content = () => ({

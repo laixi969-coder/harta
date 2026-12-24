@@ -1,3 +1,4 @@
+import {outcomeContext,reviewContextText} from './outcome-context.js';
 import {CONTENT_JOBS,contentJob} from './content-job.js';
 import { GROWTH_GOALS, METRICS } from './growth-metrics.js';
 import { isRealEvidence } from './evidence-kind.js';
@@ -22,11 +23,19 @@ export function latestOutcomes(customer = {}) {
     if(seen.has(identity))continue;
     seen.add(identity);result.push({pack:null,key:'',row,identity});
   }
+  // A ledger measures payments, not traffic. Only reuse a separately
+  // recorded context for this exact publication, revision and window.
+  const periodKey = r => JSON.stringify([r.publicationId,r.platform,r.accountId,r.start,r.end,r.goal]);
+  const byPeriod = new Map(result.filter(item=>item.row.publicationId).map(({row})=>[periodKey(row),row]));
   for (const window of customer.orderReviewWindows || []) {
     if (window.stale || !isRealEvidence(window)) continue;
     for (const row of window.rows || []) {
       const identity = JSON.stringify(['order-ledger', window.id, row.publicationId]);
-      result.push({pack:null,key:'',row,identity,pendingAttribution:window.pending});
+      const known=byPeriod.get(periodKey(row));
+      const matches=known && (known.revision ? known.revision===row.revision :
+        known.publicationVersion && known.publicationVersion===row.publicationVersion);
+      const observation=matches ? {...row,...outcomeContext(known),contextId:known.id} : row;
+      result.push({pack:null,key:'',row:observation,identity,pendingAttribution:window.pending});
     }
   }
   return result;
@@ -60,6 +69,7 @@ export function comparableOutcomes(customer = {},filterGoal='') {
     const creatorPack=row.creatorPack && typeof row.creatorPack.name==='string' ? {id:row.creatorPack.id||'',name:row.creatorPack.name,version:row.creatorPack.version??null,instruction:row.creatorPack.instruction||'',...(row.creatorPack.attribution==='user-confirmed'?{attribution:'user-confirmed'}:{})} : null;
     groups.get(key).rows.push({
       id:identity, outcomeId:row.id || '', accountName:row.accountName || '未命名账号',
+      ...outcomeContext(row), ...(row.contextId?{contextId:row.contextId}:{}),
       title:row.content?.title || row.content?.cover || '未命名内容', ...metrics,
       criteria:typeof row.criteria==='string' ? row.criteria.trim() : '', source:row.source,
       publicationId:row.publicationId, creatorPack, contentJob:contentJob(row.contentJob),
@@ -98,6 +108,7 @@ export function comparisonEvidence(group) {
     if(withJobs) fields.push(contentJob(r.contentJob));
     if(group.filterGoal) fields.push(group.filterGoal);
     if(extended) fields.push(group.seriesId || '', r.goal || '',r.revision || '', r.criteria || '',r.metricSources || null,r.shares??null,r.orders??null,r.revenue??null,r.refunds??null);
+    if(r.trafficSource || r.workFormat || r.offer || r.audienceEvidence) fields.push(r.goal,...[r.trafficSource,r.workFormat,r.offer,r.audienceEvidence,r.contextId].map(x=>x||''));
     return fields;
   }),...(group.pendingAttribution>0?[group.pendingAttribution]:[])]);
 }
@@ -116,7 +127,7 @@ export function reviewMetricText(row) {
   });
   if(salesMetrics.some(key=>Number.isFinite(row[key])) && row.criteria) extra.push('成交口径 '+row.criteria);
   const goal = GROWTH_GOALS[row.goal];
-  return [goal?.label, views, leads, completion, ...extra].filter(Boolean).join(' · ');
+  return [goal?.label, reviewContextText(row), views, leads, completion, ...extra].filter(Boolean).join(' · ');
 }
 export function reviewGoalResult(row) {
   const goal=GROWTH_GOALS[row.goal];
