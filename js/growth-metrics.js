@@ -12,10 +12,27 @@ export function conversionCheck(goal, metrics={}) {
   if (!['leads','reach_leads','sales'].includes(goal)) return '';
   if (goal==='sales' && orders>0) return '';
   if (goal==='sales' && orders===0 && qualifiedLeads>0) return '有有效咨询，归因订单为零。核对成交记录是否完整，再从原话找一项未解决的购买条件。';
+  if(metrics.appointments>0 && metrics.visits===0)return '已有预约，记录到店为零。先核对到店登记和时间差，再核对预约前是否说清服务条件。';
+  if(metrics.proofRequests>0 && qualifiedLeads===0)return '有人主动索看依据，有效咨询为零。核对索看的是哪一项，再测试能否在内容中直接示范。不能据此推断信任程度。';
   if (qualifiedLeads>0) return '';
   if (inquiries>0 && qualifiedLeads===0) return '有咨询，有效咨询为零。先核对去重口径与不适配原因，下次只测试一项服务条件是否写清。';
   if (views>0 && inquiries===0) return '有阅读或播放，记录的咨询为零。先核对咨询归因和入口是否可用，再单独测试承接方式。';
   if (views===0 && !(inquiries>0)) return '阅读或播放记录为零，先核对发布和统计窗口，暂不判断购买动机。';
   return '';
 }
-export const METRICS = { views: '阅读 / 播放', completedViews: '完整播放次数', completionRate: '平台完播率（%）', likes: '点赞', comments: '评论', collects: '收藏', shares: '分享', inquiries: '咨询次数', qualifiedLeads: '有效客资（已去重）', orders: '归因订单数', revenue: '归因销售额（元）', refunds: '退款金额（元）', cost: '制作成本（元）' };
+// Only the next experiment is adopted. A count never establishes motivation.
+export function problemLearning(row) {
+  if(!row?.publicationId||!row.accountId||!row.platform||!row.revision||!row.start||!row.end||!row.source||
+      !['paid','natural'].includes(row.trafficSource))return '';
+  const m=row.metrics||{};
+  const check=conversionCheck(row.goal,m);
+  if(check)return check;
+  if(m.orders>0)return '回查归因订单和退款，再用相同条件复测这一服务取舍。';
+  if(m.visits>0)return '核对到店者实际确认的条件，下一篇示范其中一项。';
+  if(m.appointments>0)return '回查预约时仍需确认的事项，分开记录后续到店。';
+  if(m.qualifiedLeads>0)return '保留问题，换一个能亲自核对的步骤，按同口径复测有效咨询。';
+  if(m.proofRequests>0)return '回看读者主动索看的具体依据，下一篇把这一步提前演示，另查有效咨询。';
+  return '';
+}
+
+export const METRICS = { views: '阅读 / 播放', completedViews: '完整播放次数', completionRate: '平台完播率（%）', likes: '点赞', comments: '评论', collects: '收藏', shares: '分享', proofRequests: '信任信号 · 主动索看依据人数（去重）', inquiries: '咨询次数', qualifiedLeads: '有效客资（已去重）', appointments: '已确认预约人数（去重）', visits: '实际到店人数（去重）', orders: '归因订单数', revenue: '归因销售额（元）', refunds: '退款金额（元）', cost: '制作成本（元）' };

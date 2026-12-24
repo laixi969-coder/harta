@@ -539,7 +539,7 @@ ${panel(`events-${op.id}`,'跟进历史',(op.events||[]).map(e=>`<p>${stamp(e.at
 function creationQuestion(c) {
   const choices=(c.problemObservation?.problems||[]).filter(p=>p.current&&p.status==='ready'&&p.review&&p.answerEvidence?.length)
     .sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))
-    .flatMap(p=>(p.angles||[]).map(a=>({p,a,key:p.id+'|'+a.id})));
+    .flatMap(p=>(p.options||p.angles||[]).map(a=>({p,a,key:p.id+'|'+a.id})));
   const question=area('readerQuestion','这篇要回答客户的哪个问题？（选填）','',false,300);
   if(!choices.length)return question;
   return `<label>从已核对的问题开始<select name="problemKey">${choices.map(({p,a,key})=>`<option value="${esc(key)}" data-basis="${esc(p.angleBasis?.[a.id]||'')}">${esc(a.title)}</option>`).join('')}<option value="">自拟问题</option></select></label>${choices.map(({p,key},i)=>{const quote=p.evidence.find(e=>['customer','own','external'].includes(e.kind))||p.evidence[0],answer=p.answerEvidence[0];return `<div data-creation-proof="${esc(key)}" ${i?'hidden':''}><blockquote>${esc(quote?.quote||p.question)}</blockquote><p>答案依据 · ${esc(answer.origin)}<br>${esc(answer.quote)}</p></div>`;}).join('')}<div data-creation-proof="" hidden>${question}</div>`;
@@ -826,7 +826,7 @@ export function installCommerceUI(context){
         if(!response.ok)throw new Error(result.error||'排期保存失败');if(isLive)reconcileLiveScheduleInput(cId,item.packId,item.platform,item.index,item.time);ctx.setWorkspace(isLive?result:result.workspace);notification=value.time?'排期已保存':'已取消排期';
       }
       else if(action==='problem-observation'){
-        const operation=value.operation,target=String(value.target||'').split('|'),body={...payload,action:operation,version:Number(value.version),targetId:target[0],targetVersion:Number(target[1]),answerIds:fd.getAll('answerIds'),answerQuotes:Object.fromEntries(fd.getAll('answerIds').filter(id=>fd.has('quote-'+id)).map(id=>[id,fd.get('quote-'+id)])),angleTitles:Object.fromEntries([...fd].filter(([k])=>k.startsWith('angle-')).map(([k,v])=>[k.slice(6),v])),confirmed:fd.has('confirmed')};
+        const operation=value.operation,target=String(value.target||'').split('|'),body={...payload,action:operation,version:Number(value.version),profileVersion:Number(value.profileVersion),targetId:target[0],targetVersion:Number(target[1]),answerIds:fd.getAll('answerIds'),answerQuotes:Object.fromEntries(fd.getAll('answerIds').filter(id=>fd.has('quote-'+id)).map(id=>[id,fd.get('quote-'+id)])),angleTitles:Object.fromEntries([...fd].filter(([k])=>k.startsWith('angle-')).map(([k,v])=>[k.slice(6),v])),confirmed:fd.has('confirmed')};
         for(const key of Object.keys(body))if(key.startsWith('quote-')||key.startsWith('angle-'))delete body[key];
         const response=await fetch('/api/problem-observation',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),result=await response.json();if(!response.ok)throw new Error(result.error||'保存失败');ctx.setWorkspace(result.workspace);notification='问题观察已保存';
       }
@@ -924,7 +924,7 @@ export function installCommerceUI(context){
     }
     if(act==='observe-collect'){
       const customerId=businessId;b.disabled=true;
-      try{const response=await fetch('/api/topic-board',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({customerId,action:'create',kind:'problem',sourceKey:id,bucket:'parked'})}),result=await response.json();if(!response.ok)throw new Error(result.error||'加入选题库失败');ctx.setWorkspace(result.workspace);topicBoardStates.set(customerId,{bucket:'parked',page:0,notice:'已保留问题、角度与答案依据，可生成制作稿'});renderCommerceUI();}
+      try{const response=await fetch('/api/topic-board',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({customerId,action:'create',kind:'problem',sourceKey:id,bucket:'parked'})}),result=await response.json();if(!response.ok)throw new Error(result.error||'加入选题库失败');ctx.setWorkspace(result.workspace);topicBoardStates.set(customerId,{bucket:'parked',page:0,notice:result.notice||'已保留问题与所选角度，可生成制作稿'});renderCommerceUI();}
       catch(error){ctx.toast(error.message);}finally{b.disabled=false;}return;
     }
     if(act==='observe-search'){try{await navigator.clipboard.writeText(id||'');ctx.toast('观察词已复制；到作品发现搜索并按需读取评论');}catch{ctx.toast('请在作品发现搜索：'+(id||''));}ctx.nav('prospecting');return;}

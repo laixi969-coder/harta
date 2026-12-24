@@ -40,7 +40,8 @@ export function latestOutcomes(customer = {}) {
   }
   return result;
 }
-const reviewMetrics = ['views','qualifiedLeads','completionRate','shares','orders','revenue','refunds'];
+const extraMeasures=['likes','comments','collects','proofRequests','inquiries','appointments','visits'];
+const reviewMetrics = [...extraMeasures,'views','qualifiedLeads','completionRate','shares','orders','revenue','refunds'];
 const salesMetrics = ['orders','revenue','refunds'];
 function savedMeasures(row) {
   return Object.fromEntries(reviewMetrics.map(key => [key, Number.isFinite(row.metrics?.[key]) ? row.metrics[key] : null]));
@@ -103,6 +104,7 @@ export function comparisonEvidence(group) {
   const extended = group.rows.some(row => [row.shares,row.orders,row.revenue,row.refunds].some(Number.isFinite));
   return JSON.stringify([group.accountId,group.platform,group.start,group.end,group.rows.map(r=>{
     const fields=withLeads?[r.publicationId,r.outcomeId,r.views,r.title,r.source,r.qualifiedLeads??null,r.criteria||'']:[r.publicationId,r.outcomeId,r.views,r.title,r.source];
+    if(extraMeasures.some(key=>Number.isFinite(r[key])))fields.push(extraMeasures.map(key=>r[key]??null),r.criteria||'',r.revision||'');
     if(withCompletion) fields.push(r.completionRate??null);
     if(withPacks) fields.push(r.creatorPack||null);
     if(withJobs) fields.push(contentJob(r.contentJob));
@@ -121,7 +123,7 @@ export function reviewMetricText(row) {
   const views=row.views==null?'阅读 / 播放未记录':`${row.views} 阅读 / 播放`;
   const leads=row.qualifiedLeads==null?'有效客资未记录':`${row.qualifiedLeads} 有效客资（口径：${row.criteria || '未填写'}）`;
   const completion=row.completionRate==null?'平台完播率未记录':`${row.completionRate}% 平台完播率`;
-  const extra = ['shares',...salesMetrics].filter(key => Number.isFinite(row[key])).map(key => {
+  const extra = [...extraMeasures,'shares',...salesMetrics].filter(key => Number.isFinite(row[key])).map(key => {
     const source = row.metricSources?.[key];
     return METRICS[key]+' '+row[key]+(source ? '（'+source+'）' : '');
   });
@@ -136,16 +138,19 @@ export function reviewGoalResult(row) {
   return keys.map(key=>METRICS[key]+' '+(Number.isFinite(row[key])?row[key]:'待登记')).join(' · ');
 }
 export function accountMemoryCurrent(customer,memory,comparisons,scope={}) {
-  const applies=row=>(!scope.goal || row.goal===scope.goal) &&
+  const stale=new Set([...(customer.packs||[]),...(customer.drops||[])].filter(p=>p.problemSourceCurrent===false).map(p=>p.id));
+  const applies=row=>(!scope.accountId || row.accountId===scope.accountId) &&
+    (!scope.distribution || !row.trafficSource || row.trafficSource===scope.distribution) &&(!scope.goal || row.goal===scope.goal) &&
     (!scope.format || !row.workFormat || row.workFormat===scope.format);
   if(memory?.outcomeId && memory.packId){
-    return latestOutcomes(customer).some(({row,pack})=>pack?.id===memory.packId && row.id===memory.outcomeId &&
+    return !stale.has(memory.packId) && latestOutcomes(customer).some(({row,pack})=>pack?.id===memory.packId && row.id===memory.outcomeId &&
       (!scope.platform || row.platform===scope.platform) && applies(row));
   }
   if(memory?.kind!=='account-review')return true;
   const e=memory.evidence;if(!e || !Array.isArray(e.rows))return false;
+  if(stale.size && latestOutcomes(customer).some(({pack,row})=>stale.has(pack?.id)&&e.rows.some(r=>r.publicationId===row.publicationId)))return false;
   const current=(e.filterGoal ? comparableOutcomes(customer,e.filterGoal) : comparisons || comparableOutcomes(customer)).find(g=>sameReviewGroup(g,e));
-  if(current && ((scope.platform && scope.platform!==current.platform) || !current.rows.every(applies)))return false;
+  if(current && ((scope.accountId && scope.accountId!==current.accountId) || (scope.platform && scope.platform!==current.platform) || !current.rows.every(applies)))return false;
   return Boolean(current && comparisonEvidence(current)===comparisonEvidence(e));
 }
 export function packOutcomes(customer = {}) {
