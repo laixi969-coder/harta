@@ -377,3 +377,17 @@ test('Completed sampling freezes both shortlists and the rejected pool before la
   put('comments',{...good,body:'后来的编辑'});qualify(w);
   assert.deepEqual(get('hartaRankingSample',w.id),original);
 });
+
+test('Live shortlist uses business evidence before vague links, preserving exclusions',async()=>{
+  const {qualify}=await import('../server/workflows.ts');
+  const w=createWorkflow({...input,mode:'live',keyword:'沙发 求推荐'});
+  const n={...note('rank-work'),source:'live' as const};
+  const rows=['求链接','沙发怎么买？','沙发怎么买？不用了'].map((body,i)=>({
+    ...comment(n,'rank-'+i,body),source:'live' as const,createdAt:new Date(Date.now()-1000*(i+1)).toISOString()
+  }));
+  put('notes',n);
+  for(const row of rows)put('comments',row);
+  w.selectedNoteIds=[n.id];w.commentIds=rows.map(r=>r.id);
+  qualify(w);
+  assert.deepEqual(w.leadIds.map(id=>get<{commentId:string}>('leads',id)?.commentId),['rank-1','rank-0']);
+});

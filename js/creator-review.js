@@ -135,10 +135,17 @@ export function reviewGoalResult(row) {
   if(goal && !keys.some(key=>Number.isFinite(row[key]))) keys.push(...reviewMetrics.filter(key=>!keys.includes(key)&&Number.isFinite(row[key])));
   return keys.map(key=>METRICS[key]+' '+(Number.isFinite(row[key])?row[key]:'待登记')).join(' · ');
 }
-export function accountMemoryCurrent(customer,memory,comparisons) {
+export function accountMemoryCurrent(customer,memory,comparisons,scope={}) {
+  const applies=row=>(!scope.goal || row.goal===scope.goal) &&
+    (!scope.format || !row.workFormat || row.workFormat===scope.format);
+  if(memory?.outcomeId && memory.packId){
+    return latestOutcomes(customer).some(({row,pack})=>pack?.id===memory.packId && row.id===memory.outcomeId &&
+      (!scope.platform || row.platform===scope.platform) && applies(row));
+  }
   if(memory?.kind!=='account-review')return true;
   const e=memory.evidence;if(!e || !Array.isArray(e.rows))return false;
   const current=(e.filterGoal ? comparableOutcomes(customer,e.filterGoal) : comparisons || comparableOutcomes(customer)).find(g=>sameReviewGroup(g,e));
+  if(current && ((scope.platform && scope.platform!==current.platform) || !current.rows.every(applies)))return false;
   return Boolean(current && comparisonEvidence(current)===comparisonEvidence(e));
 }
 export function packOutcomes(customer = {}) {

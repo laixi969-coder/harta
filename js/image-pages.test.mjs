@@ -134,3 +134,20 @@ describe('图文逐页模板',()=>{
     expect(pages.map(p=>p.number)).toEqual([1,2,3]);expect(seen).toContain('核对尺寸');expect(seen).toContain('确认材料');expect(seen).toContain('比较费用');
   });
 });
+
+it('整句能放进下一页时不在逗号切断，渲染保留每个字并区分问句和示例',()=>{
+  const first='字'.repeat(80)+'。',next='如果是你，杯底会刻什么？我会写“常来喝茶”。';
+  expect(paginateProse(first+next)).toBe(first+'\n'+next);
+  const seen=[],ctx={fillRect(){},measureText:s=>({width:s.length*52}),fillText:s=>seen.push([s,ctx.font])};
+  makeImagePages(next,'ink',()=>({getContext:()=>ctx,toDataURL:()=>''}));
+  expect(seen.slice(1).map(r=>r[0]).join('')).toBe(next);
+  expect(seen[1][1]).not.toBe(seen.at(-1)[1]);
+});
+
+it('引语后的逗号不落在正文开头',()=>{
+  const printed=[],ctx={fillRect(){},measureText:s=>({width:s.length*62}),fillText:s=>printed.push(s)};
+  const quote='如果孩子问“怎么醒的？”，就接着聊这件事。学校的事可以晚点说。';
+  makeImagePages(quote,'paper',()=>({getContext:()=>ctx,toDataURL:()=>''}));
+  expect(printed.slice(1).join('')).toBe(quote);
+  expect(printed.some(line=>/^[，。！？、”]/.test(line))).toBe(false);
+});

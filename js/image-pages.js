@@ -126,14 +126,16 @@ export function imageQualityHints(fields) {
 export function paginateProse(raw){
   const text=String(raw||'').trim();
   if(!/[。！？；：，,!?]/.test(text)||stageDirection(text))return null;
-  const parts=text.match(/[^。！？；，、,!?：:\n]+[。！？；，、,!?：:]*|[。！？；，、,!?：:]+/g)?.map(s=>s.trim()).filter(Boolean)||[];
+  // Break a sentence at a comma only when it cannot fit on its own.
+  const sentences=text.match(/[^。！？!?\n]*[。！？!?]+[”’」】）)]*|[^。！？!?\n]+/g)||[];
+  const parts=sentences.flatMap(s=>Array.from(s).length<=90?[s]:
+    s.match(/[^；，、,：:]+[；，、,：:]*|[；，、,：:]+/g)||[]).map(s=>s.trim()).filter(Boolean);
   if(!parts.length||parts.some(s=>Array.from(s).length>90))return null;
-  const pages=[];let page='';
+  const pages=[];
   for(const part of parts){
-    if(Array.from(page+part).length>72&&page){pages.push(page);page='';}
-    page+=part;
+    if(pages.length && Array.from(pages.at(-1)+part).length<=90)pages[pages.length-1]+=part;
+    else pages.push(part);
   }
-  if(page)pages.push(page);
   if(pages.length>10||pages.join('').replace(/\s/g,'')!==text.replace(/\s/g,''))return null;
   return pages.join('\n');
 }
@@ -189,8 +191,11 @@ function coverLines(text) {
 // Preserve intentional line breaks. For an overflowing line, prefer a natural
 // pause near its target width, instead of leaving one word on a line by itself.
 export function wrapCoverText(ctx,text,maxWidth) {
-  const width=s=>ctx.measureText(s).width;
-  return coverLines(text).flatMap(line=>{
+  return coverLines(text).flatMap(line=>balancedLines(ctx,line,maxWidth));
+}
+
+function balancedLines(ctx,line,maxWidth){
+    const width=s=>ctx.measureText(s).width;
     const tokens=textTokens(line),lines=[];
     while(tokens.length&&width(tokens.join(''))>maxWidth){
       const total=width(tokens.join('')),target=total/Math.ceil(total/maxWidth);
@@ -198,14 +203,14 @@ export function wrapCoverText(ctx,text,maxWidth) {
       for(let i=1;i<tokens.length;i++){
         const prefix=tokens.slice(0,i).join(''),size=width(prefix);
         if(size>maxWidth)break;
-        const distance=Math.abs(target-size)-(/[，。？！：、,!?]$/.test(prefix)?target*0.2:0);
+        const pause=/[，。？！：、,!?]$/.test(prefix)||/^[“「]/.test(tokens[i]);
+        const distance=Math.abs(target-size)-(pause?target*0.38:0);
         if(distance<penalty){best=i;penalty=distance;}
       }
       if(!best)break;
       lines.push(tokens.splice(0,best).join(''));
     }
     return [...lines,tokens.join('')];
-  });
 }
 
 const palettes={paper:['#f2f0e9','#25211f','#b31b5e'],ink:['#191715','#f5f2e9','#ed8bad'],rose:['#9e1e54','#fff9f6','#ffc8d7']};
@@ -235,7 +240,10 @@ export function makeCover(text,theme='paper',image=null,createCanvas=()=>documen
     ctx.fillStyle=accent;ctx.fillRect(pad,start-54,88,9);
   }
   ctx.textBaseline='middle';ctx.fillStyle=image?'#fff':ink;
-  lines.forEach((line,i)=>ctx.fillText(line,pad,start+(i+0.5)*leading));
+  lines.forEach((line,i)=>{
+    if(!image && lines.length>1 && i===lines.length-1)ctx.fillStyle=accent;
+    ctx.fillText(line,pad,start+(i+0.5)*leading);
+  });
   return canvas.toDataURL('image/png');
 }
 
@@ -253,6 +261,39 @@ export function pagePhotos(raw) {
   if(!Array.isArray(rows)||rows.length>10||rows.some(p=>p && (typeof p.id!=='string'||typeof p.name!=='string'||typeof p.label!=='string'||p.label.length>32||!['left','center','right'].includes(p.point))))throw new Error('逐页实拍设置无效，请重新选择');
   return rows;
 }
+// Preserve the writer's words. A short opening question or statement can
+// carry the page, while the rest of the text provides the example or answer.
+function drawTextPage(ctx,text,ink,accent,index,total){
+  const lead=text.match(/^.{3,23}?[。！？?!][”’」]*|^.{3,14}?[：:](?=[“「])/u)?.[0];
+  const split=lead && text.length-lead.length>=5 && !/^[，,、；;。！？”’」]/.test(text.slice(lead.length));
+  const heading=split?lead:text, body=split?text.slice(lead.length):'';
+  for(let size=92;size>=48;size-=4){
+    const titleFont='bold '+size+'px sans-serif';
+    ctx.font=titleFont;
+    const lines=balancedLines(ctx,heading,760).flatMap(line=>wrapCanvasText(ctx,line,760));
+    if(lines.some(line=>ctx.measureText(line).width>760))continue;
+    const bodySize=Math.min(56,size-4),bodyFont='500 '+bodySize+'px sans-serif';
+    ctx.font=bodyFont;
+    const rest=body?balancedLines(ctx,body,760).flatMap(line=>wrapCanvasText(ctx,line,760)):[];
+    const step=Math.ceil(size*1.36),spacing=Math.ceil(bodySize*1.54);
+    const height=lines.length*step+(body?54+spacing*rest.length:0);
+    if(height>840)continue;
+    let y=Math.round(627-height/2);
+    ctx.fillStyle=body?accent:ink;ctx.font=titleFont;
+    for(const line of lines){ctx.fillText(line,70,y,760);y+=step;}
+    y+=54;
+    ctx.fillStyle=ink;ctx.font=bodyFont;
+    for(const line of rest){ctx.fillText(line,70,y,760);y+=spacing;}
+    const segment=(760+10)/total;
+    for(let i=0;i<total;i++){
+      ctx.fillStyle=i===index?accent:ink;
+      ctx.fillRect(70+i*segment,1110,segment-10,i===index?8:2);
+    }
+    return;
+  }
+  throw new Error('第'+(index+1)+'页文字排不下，请缩短后重试');
+}
+
 export function makeImagePages(raw, theme = 'paper', createCanvas = () => document.createElement('canvas'), photos=[]) {
   const pages=parseImagePages(raw);
   if(photos.slice(pages.length).some(Boolean))throw new Error('图片页数已减少，请重新核对逐页实拍');
@@ -280,11 +321,7 @@ export function makeImagePages(raw, theme = 'paper', createCanvas = () => docume
       lines.forEach((line,i)=>ctx.fillText(line,70,818+i*55,760));
       return {number:index+1,url:canvas.toDataURL('image/png')};
     }
-    ctx.fillStyle=ink;ctx.font='bold 64px sans-serif';let lines=wrapCanvasText(ctx,text,760);
-    if(lines.length>10){ctx.font='bold 56px sans-serif';lines=wrapCanvasText(ctx,text,760);}
-    if(lines.length>10)throw new Error(`第${index+1}页文字排不下，请缩短后重试`);
-    const lineHeight=92,start=Math.max(245,(1200-lines.length*lineHeight)/2);
-    lines.forEach((line,i)=>ctx.fillText(line,70,start+i*lineHeight,760));
+    drawTextPage(ctx,text,ink,accent,index,pages.length);
     return {number:index+1,url:canvas.toDataURL('image/png')};
   });
 }

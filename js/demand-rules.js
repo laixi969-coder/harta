@@ -44,3 +44,20 @@ export function topicRelevant(text, keyword = '') {
   // Already-neutered adoption posts are a different need from booking neutering.
   return !(/绝育|体检|宠物医院/.test(keyword) && !/领养|收养/.test(keyword) && /领养|收养|找领养/.test(text) && !/多少钱|怎么预约|求推荐|医院推荐/.test(text));
 }
+
+// Only rank within the eligible pool. A search term is a relevance clue,
+// never a reason to override a refusal, an unknown date or a business filter.
+export function demandPriority(text,criteria={}){
+  const plain=String(text||'').normalize('NFKC').toLowerCase();
+  const terms=new Set([criteria.keyword||'',criteria.needTerms||''].flatMap(s=>s.normalize('NFKC').toLowerCase().split(/[,、\s]+/))
+    .filter(s=>s.length>=2 && !/^(?:指定作品|求推荐|求链接|链接|推荐|怎么买|哪里买|怎么预约|怎么收费|多少钱|价格|想买|想要|求购|同款|咨询)$/.test(s)));
+  const matched=[...terms].some(t=>plain.includes(t));
+  const scenario=Boolean(demandLanguage(plain).scenario) ||
+    /(?:预算.{0,8}\d|(?:宽|深|高|尺寸|口径).{0,5}\d|\d+\s*(?:厘米|毫米|cm|mm)|(?:周[一二三四五六日末]|明天|后天|月底).{0,8}(?:前|能到|能来|有空))/iu.test(plain);
+  const vague=/^(?:请问|这个|这款|同款|有|可以|能不能|给我|求|蹲|发|一个|个|链接|怎么|买|哪里|吗|呀|呢|谢谢|[\s\p{P}])+$/u.test(plain);
+  return {matched,scenario,vague,priority:(matched?4:0)+(scenario?2:0)+(vague?0:1)};
+}
+
+// A short follow-up can be about quantity, cost or time. Preserve the
+// original question for review without promoting it to purchase intent.
+export const ambiguousFollowUp = value => /多少(?:呀|啊|呢|啦|哇|哦|嘛)?\s*[?？]/u.test(value);

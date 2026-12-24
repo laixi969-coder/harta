@@ -1,10 +1,11 @@
+import {decisionClues} from './reader-decision.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels={customer:'客户咨询（匿名）',own:'自己作品评论',external:'公开评论',service:'服务现场',search:'搜索线索',market:'市场与对标',hypothesis:'待验证假设',answer:'答案资料'};
 const choices={won:'同一需求已登记成交',paused:'明确暂缓',unknown:'后续未知'};
 function evidenceRow(e){
- const choice=choices[e.choice];
+ const choice=choices[e.choice],clues=decisionClues(e);
  const source=e.origin==='人工匿名提炼'?labels[e.kind].replace('（匿名）','')+'（匿名提炼）':[labels[e.kind],e.origin].filter(Boolean).join(' · ');
- return `<blockquote>${esc(e.quote)}</blockquote><p class="meta">${choice?`<strong>${e.condition?'提出条件 · ':''}${choice}</strong> ${esc(e.choiceAt?.slice(0,10))} · `:''}${esc(source)} · ${esc(e.at?.replace(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}):[\d.]+Z$/, '$1 $2 UTC')||'时间未知')} ${link(e.url)}</p>`;
+ return `<blockquote>${esc(e.quote)}</blockquote>${clues.length?`<p class="meta">${clues.map(c=>esc(c.label+'「'+c.quote+'」')).join(' · ')}<br>可追问「${esc(clues[0].question)}」</p>`:''}<p class="meta">${choice?`<strong>${e.condition?'提出条件 · ':''}${choice}</strong> ${esc(e.choiceAt?.slice(0,10))} · `:''}${esc(source)} · ${esc(e.at?.replace(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}):[\d.]+Z$/, '$1 $2 UTC')||'时间未知')} ${link(e.url)}</p>`;
 }
 const statuses={ready:'有答案依据，核对后可写',needs_answer:'补充答案依据',explore:'探索方向，需求待验证'};
 const area=(name,label,value='',max=1500,required=false)=>`<label>${label}<textarea name="${name}" rows="2" maxlength="${max}" ${required?'required':''}>${esc(value)}</textarea></label>`;

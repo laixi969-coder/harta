@@ -1,5 +1,5 @@
 import { assessComment, intentScore, laterDecision } from './demand-assessment.js';
-import { demandLanguage } from './demand-rules.js';
+import { demandLanguage, demandPriority, ambiguousFollowUp } from './demand-rules.js';
 import { isRealEvidence } from './evidence-kind.js';
 import { blockedContactIdentities, contactIdentity, pendingRefusals, refusedContact } from './contact-boundaries.js';
 import { publicationIdentity } from './publication-identity.js';
@@ -21,7 +21,7 @@ export function opportunities(a,customerId,now=Date.now()) {
   const blocked=blockedContactIdentities(a,customerId,undefined,undefined,optedOut);
   const leads=new Map(scoped('leads').map(l=>[identity(l),l]));
   const ready=[], review=[], research=[];
-  const specific=new Set();
+  const priorities=new Map();
   function consider(s,w,result,post=false) {
     const key=identity(s), language=demandLanguage(s.text), lead=leads.get(key);
     if ((lead?blocked.has(contactIdentity(lead)):optedOut.has(contactIdentity(s)))||refusedContact({},[s])||w?.organization?.archived||result.exclusions.length||
@@ -31,13 +31,19 @@ export function opportunities(a,customerId,now=Date.now()) {
     const item={...s,sourceLabel:source,existingId:lead?.id,publicationId:pub?.id,
       context:result.threadEvidence,score:result.score,reason:language.scenario?'有具体适配、交付或替换条件':result.verdict,
       route:s.authorUrl?'可查看主页':s.url?'可回原文':'联系渠道待核实'};
-    if (!result.withinSevenDays || source==='搜索摘要') {
+    const followUp=s.parentRecordId && ambiguousFollowUp(s.text) && !language.demand;
+    if(followUp && source!=='搜索摘要' && !s.fitExcluded && !['discussion','resolved'].includes(s.openfindSemantic?.verdict)){
+      review.push({...item,reason:(result.ageDays==null?'日期待确认，':!result.withinSevenDays?'超过 7 天，':'')+'回到上文核实问的是数量、费用还是时间'});
+    } else if (!result.withinSevenDays || source==='搜索摘要') {
       if (language.demand || post || source==='搜索摘要' || !w) review.push({...item,reason:source==='搜索摘要'?'需回源核实':result.ageDays==null?'日期待确认':'超过 7 天，需确认需求是否仍在'});
     } else if (s.openfindSemantic?.verdict==='discussion'){
       if(/[？?]|怎么|为什么|如何/.test(s.text))research.push(item);
     } else if ((result.recommended||post) && !s.fitExcluded) {
       if(post)item.reason='作者本人在寻找方案，需核实是否已解决';
-      if(language.scenario || post) specific.add(item);
+      const rank=demandPriority(s.text,{keyword:s.keyword??w?.keyword,needTerms:s.needTerms});
+      priorities.set(item,post?3:rank.priority);
+      if(!post && rank.matched)item.reason='原话提到本批业务词，'+item.reason;
+      else if(!post && rank.vague)item.reason='先核对所求链接或同款对应的物件';
       ready.push(item);
     } else if (language.priceOnly||language.demand||['purchase','service'].includes(s.openfindSemantic?.verdict)) {
       review.push({...item,reason:s.fitExcluded?'不符合本批筛选条件':language.priceOnly?'只有问价，先核实用途':'需结合上下文确认意向'});
@@ -66,7 +72,7 @@ export function opportunities(a,customerId,now=Date.now()) {
   for(const s of signals) if(!s.workId && s.status==='pending'&&!s.isAuthorReply)
     consider(s,null,intentScore(s.text||'',s.publishedAt,'',now));
   const distinct=new Map();
-  for(const row of ready.sort((a,b)=>Number(specific.has(b))-Number(specific.has(a))||ranked(a,b)))
+  for(const row of ready.sort((a,b)=>priorities.get(b)-priorities.get(a)||ranked(a,b)))
     if(!distinct.has(identity(row)))distinct.set(identity(row),row);
   return {ready:[...distinct.values()],review:review.sort(ranked),research:research.sort(ranked)};
 }

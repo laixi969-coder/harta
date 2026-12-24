@@ -1,4 +1,4 @@
-import { makeRankingSample } from '../../../lib/acquisition-ranking-sample.mjs';
+import { businessRanking, makeRankingSample } from '../../../lib/acquisition-ranking-sample.mjs';
 import { businessFit } from '../shared/business-fit.ts';
 import { saveCollectedNote } from './collected-note.ts';
 import { withRequestScope } from './request-budget.ts';
@@ -130,11 +130,7 @@ export function qualify(w: AcquisitionWorkflow) {
     !get<{completeBatch?:boolean}>('hartaRankingSample',w.id)?.completeBatch) {
     put('hartaRankingSample',{...makeRankingSample(w,scored,qualificationVersion),basis:'批次快照',completeBatch:true});
   }
-  const candidates=scored.filter(row=>row.eligible)
-    .sort(
-      (a, b) =>
-        b.a.score - a.a.score || b.c.createdAt.localeCompare(a.c.createdAt),
-    );
+  const candidates=businessRanking(scored.filter(row=>row.eligible),w.input);
   const ids = new Set<string>();
   for (const { c, note } of candidates) {
     const lead = toLead(c, note, threads.get(c.noteId) || []);

@@ -45,3 +45,11 @@ it('求助帖作者跟评已解决时移除原帖，不让其他评论者代为�
   expect(q(post.authorId).ready).toEqual([]);
   expect(q('other').ready.map(r=>r.id)).toEqual(['post:cabinet']);
 });
+
+it('优先核实相符业务和带尺寸的原话，含糊追问回到上文，未知日期仍不可直推',()=>{
+  const q=queue(...['这个怎么买？','宽30厘米的怎么买？','拉篮在哪里买？','这套下来多少呀？','这套下来多少呀？'].map((t,i)=>
+    signal('r'+i,t,i+1,{keyword:'拉篮 求推荐',authorId:'a'+i,...(i>=3?{publishedAt:'',parentRecordId:'earlier'}:{}),...(i===4?{fitExcluded:true}:{})})));
+  expect(q.ready.map(r=>r.id)).toEqual(['r2','r1','r0']);
+  expect(q.review.map(r=>r.id)).toEqual(['r3']);
+  expect(q.review[0].reason).toMatch(/日期待确认.*上文/);
+});

@@ -5,7 +5,7 @@ type Decisions = {commentId:string;noteId?:string;reviewable:boolean;missed:bool
 type Side = {total:number; judged:number; hits:number;firstRank:number|null;firstSeconds:number|null};
 type Review = {basis:string;revision:number; total:number; done:number; seconds:number|null; completed:boolean;
   next:{id:string; quote:string; title:string}|null;
-  results:{current:Side;trial:Side;sampled:number;sampleJudged:number;sampleHits:number;rejected:number;excludedReasons:Record<string,number>;decisions:Decisions[]}|null};
+  results:{ranking?:string;current:Side;trial:Side;sampled:number;sampleJudged:number;sampleHits:number;rejected:number;excludedReasons:Record<string,number>;decisions:Decisions[]}|null};
 type Batch = {id:string;keyword:string;createdAt:string;count:number;api:number|null;model:number|null;minutes:number|null;timeRevision:number;firstMinutes:number|null;perApi:number|null;perMinutes:number|null};
 type View = {review:Review|null;batches:Batch[]};
 const display=(n:number|null)=>n==null?'未记录':String(n);
@@ -70,7 +70,7 @@ function BatchReviewForm({flowId}:{flowId:string}) {
         </div></fieldset></article></>}
       {results && <>
         <p role="status">{review.total?'已完成盲核':'本批无可核对评论'} · 人工用时 {review.seconds==null?'未知':review.seconds+' 秒'}</p>
-        {([['原排序',results.current],['优先匹配业务词',results.trial]] as const).map(([name,side])=>
+        {([['原排序',results.current],[results.ranking==='business-terms-v2'?'业务词和具体条件优先':'优先匹配业务词',results.trial]] as const).map(([name,side])=>
           <p key={name}>{name} · 前 {side.total} 条，已判定 {side.judged} 条，命中 {side.hits} 条
             {side.firstRank!=null && <> · 第 {side.firstRank} 条首次命中，按排序回放用时 {side.firstSeconds==null?'未知':side.firstSeconds+' 秒'}</>}</p>)}
         <p>共同排除 {results.rejected} 条，抽查 {results.sampled} 条，已判定 {results.sampleJudged} 条，发现遗漏 {results.sampleHits} 条。</p>
@@ -80,7 +80,7 @@ function BatchReviewForm({flowId}:{flowId:string}) {
           {(['qrels','current','trial'] as const).map((key,i)=><button type="button" className="btn" key={key} disabled={busy}
             onClick={async()=>{setBusy(true);try{const files=await api<Record<typeof key,string>>(endpoint,{action:'export',flowId});
               saveFile(new Blob([files[key]],{type:'text/plain'}),'harta-'+key+'.txt');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>
-            {['导出匿名判断','导出原排序','导出试验排序'][i]}</button>)}
+            {['导出匿名判断','导出原排序',results.ranking==='business-terms-v2'?'导出业务排序':'导出试验排序'][i]}</button>)}
         </details></>}
 
     </>}
