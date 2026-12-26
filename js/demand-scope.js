@@ -13,6 +13,7 @@ const generic = /^(?:未分类|其他行业|其他|服务|产品|业务|不限|�
 // cannot authorize outreach, reject a person or count as a qualification.
 export function inferBusinessScope(customer={}, acquisition={}) {
   const areas=split(customer.city).flatMap(s=>s.split(/\s+/));
+  const limitedAreas=[];
   const services=(acquisition.products||[]).filter(p=>p.customerId===customer.id &&
     p.status==='active' && isRealEvidence(p) && p.name).map(p=>p.name);
   const excluded=[];
@@ -21,12 +22,13 @@ export function inferBusinessScope(customer={}, acquisition={}) {
       clause=clause.trim();
       const local=locationPrefix.exec(clause);
       if(local){
-        areas.push(...serviceList(local[1]));
+        const targets=/(?:只|仅)在/u.test(local[0])?limitedAreas:areas;
+        targets.push(...serviceList(local[1]));
         clause=clause.slice(local[0].length);
       }
       const region=/^(?:只接|仅接|限于|服务地区|服务区域|服务城市)[：: ]*(.+)$/u.exec(clause)?.[1];
       if(region && serviceList(region).every(t=>areas.includes(t)||t.endsWith('市')||t.match(commonCity)?.[0]===t)){
-        areas.push(...serviceList(region));
+        limitedAreas.push(...serviceList(region));
         continue;
       }
       // Sales notes may include customer quotes, pricing and examples.
@@ -43,7 +45,7 @@ export function inferBusinessScope(customer={}, acquisition={}) {
     }
   }
   if(customer.hunt)services.push(customer.hunt);
-  return {areas:items(areas), services:items(services.filter(t=>!generic.test(t)&&!excluded.includes(t))), excluded:items(excluded)};
+  return {areas:items(limitedAreas.length?limitedAreas:areas), services:items(services.filter(t=>!generic.test(t)&&!excluded.includes(t))), excluded:items(excluded)};
 }
 
 export function businessScopeFor(acquisition, customer) {
@@ -94,7 +96,10 @@ export function demandScopeMatcher(acquisition, customer) {
   const confirmed=acquisition.businessScopes?.includes(scope);
   const regions=scope.areas||[];
   const areas=regions.some(s=>anywhere.test(normalize(s)))?[]:regions.map(areaKey).filter(Boolean);
-  const citiesOnly=areas.length>0 && regions.every(s=>s.endsWith('市')||areaKey(s).match(commonCity)?.[0]===areaKey(s));
+  // Adding a district to a city must not turn off the city check. A district
+  // by itself does not identify a city, so keep unfamiliar locations unknown.
+  const citiesInScope=areas.flatMap(area=>area.match(commonCity)||[]);
+  const checkCity=areas.length>0 && (citiesInScope.length>0 || regions.every(s=>s.endsWith('市')));
   const services=scope.services||[];
   const accepted=serviceTerms(services),excluded=serviceTerms(scope.excluded);
   return raw=>{
@@ -103,9 +108,9 @@ export function demandScopeMatcher(acquisition, customer) {
     if(omit.complete)return {review:true,reason:'原话提到'+(confirmed?'不承接项目':'资料中的限制')+'「'+omit.term+'」，请核对'};
     const local=areas.find(area=>mentioned(text,area)&&!['路','街道','大街','大道'].some(suffix=>text.includes(area+suffix)));
     const {term:service,complete}=accepted(text);
-    if(citiesOnly){
+    if(checkCity){
       const cities=text.match(commonCity) || [explicitCity.exec(text)?.[1]];
-      const city=cities.find(s=>s && !areas.includes(s) && mentioned(text,s));
+      const city=cities.find(s=>s && !citiesInScope.includes(s) && !areas.includes(s) && mentioned(text,s));
       if(city)
         return {review:true,reason:'原话提到「'+city+'」，与'+(confirmed?'服务地区':'资料城市')+'「'+areas.join('、')+'」不同，请核实服务地点'};
     }
@@ -116,7 +121,9 @@ export function demandScopeMatcher(acquisition, customer) {
     if(service&&!complete)facts.push('具体项目待核实');
     // Within each local / unknown area group, a matched action wins ties.
     const tier=service?(local?4:2)+Number(complete):local&&!services.length?1:0;
-    return {tier,
+    // A noun alone can rank a lead for review. Reusing an old query requires
+    // the actual service, including its action when the business names one.
+    return {tier,matchedProject:complete,
       reason:'原话提到'+facts.join('，')+(confirmed?'':'（按业务资料推测）')};
   };
 }

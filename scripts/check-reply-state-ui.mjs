@@ -23,12 +23,18 @@ try {
   {...lead,id:'later',authorName:'后续访客',needsReply:false,messages:[
     {id:'other',text:'能先看厨房改造案例吗？',direction:'inbound',accountId:'c',channel:'私信',receivedAt:'2026-01-04T00:00:00Z'}]}
  ];
- writeWorkspace(email,{seedVersion:999,customers:[{id:'c1',name:'测试业务',hunt:'家装',pitch:'厨房改造',packs:[],drops:[]}],usingId:'c1',acquisition:{leads}});
+ const business={id:'c1',name:'测试业务',hunt:'家装',pitch:'厨房改造',packs:[],drops:[]};
+ leads.push({...lead,id:'shared',customerId:'c2',authorName:'多渠道访客',messages:[
+   {...inbound,id:'first',text:'能做改造吗？'},
+   {...inbound,id:'second',text:'下周能量尺吗？',accountId:'b',receivedAt:'2026-01-02T01:00:00Z'},
+   {...inbound,id:'form',text:'可以预约视频吗？',channel:'表单',intake:{entryId:'consult',contact:'test@example.test'},receivedAt:'2026-01-03T02:00:00Z'}
+ ]});
+ writeWorkspace(email,{seedVersion:999,customers:[business,{...business,id:'c2',name:'第二业务'}],usingId:'c1',acquisition:{leads}});
  process.chdir(previous);
  const listener=net.createServer();listener.listen(0,'127.0.0.1');await once(listener,'listening');const port=listener.address().port;await new Promise(r=>listener.close(r));
  server=spawn(process.execPath,[path.join(root,'server.mjs')],{cwd:dir,env:{...process.env,PORT:String(port),HARTA_SETUP_PASSWORD:'fixture-password-123',HARTA_PUBLIC_ORIGIN:'',HARTA_TRUST_PROXY:''},stdio:['ignore','pipe','pipe']});server.stdout.resume();server.stderr.resume();
  await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('测试服务启动失败');})]);
- const chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';browser=await chromium.launch({headless:true,...(fs.existsSync(chrome)?{executablePath:chrome}:{})});const context=await browser.newContext({extraHTTPHeaders:{origin:`http://127.0.0.1:${port}`}}),origin=`http://127.0.0.1:${port}`;
+ const chrome=process.env.HARTA_BROWSER_EXECUTABLE||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';browser=await chromium.launch({headless:true,...(fs.existsSync(chrome)?{executablePath:chrome}:{})});const context=await browser.newContext({extraHTTPHeaders:{origin:`http://127.0.0.1:${port}`}}),origin=`http://127.0.0.1:${port}`;
  assert.equal((await context.request.post(origin+'/api/login',{data:{email,password:'fixture-password-123'}})).status(),200);
  await context.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{
    writeText:async text=>{window.copied=text;},readText:async()=>window.copied
@@ -66,7 +72,7 @@ try {
  assert.equal(await draft.inputValue(),'周五想约什么时段？');
  await active.press('End');
  await queue.getByRole('button',{name:'复制草稿'}).click();
- await page.waitForFunction(async text=>await navigator.clipboard.readText()===text,note);
+ await page.waitForFunction(text=>window.copied===text,note);
  assert.equal(await page.locator('#hub-reply-count').textContent(),'2');
  const topic=queue.locator('.today-topic');
  await topic.locator('summary').click();
@@ -120,5 +126,59 @@ try {
  assert.equal(await queue.locator('.today-row').count(),1);
  await page.reload();await page.locator('#cm-workbench h1').waitFor();
  assert.equal(await queue.locator('.today-row').count(),1);
+ await home.locator('[data-cm-business]').selectOption('c2');
+ const first=queue.getByRole('button',{name:/能做改造吗/});
+ const second=queue.getByRole('button',{name:/下周能量尺吗/});
+ await second.click();
+ await draft.fill('下周可以量尺。');
+ await queue.getByText('登记已回复',{exact:true}).click();
+ const approval=queue.locator('[data-cm-form=hub-reply] [name=confirmed]');
+ await approval.check();
+ await first.click();
+ await draft.fill('可以改造。');
+ await queue.getByText('登记已回复',{exact:true}).click();
+ await queue.locator('[name=sentAt]').fill('2026-01-06T13:20');
+ await queue.locator('[name=note]').fill('已核对第一条回复');
+ await queue.locator('[data-cm-form=hub-reply] [name=confirmed]').check();
+ await queue.getByRole('button',{name:'登记回复'}).click();
+ await first.waitFor({state:'detached',timeout:5000});
+ assert.equal(await draft.inputValue(),'下周可以量尺。');
+ assert.equal(await approval.isChecked(),false);
+ const checked=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/lead'));
+ await queue.getByRole('button',{name:'复制草稿'}).click();
+ const result=await checked;
+ assert.equal(result.status(),200);
+ assert.deepEqual(await result.json(),{ok:true});
+ await page.waitForFunction(()=>window.copied==='下周可以量尺。');
+ // Hold the first check until its draft has changed. A previous approval is
+ // never sufficient for the new text, even on the same conversation.
+ const copyDraft=queue.getByRole('button',{name:'复制草稿'});
+ const leadRoute='**/api/acquisition/lead';
+ await draft.fill('第一版待核对。');
+ const {promise:intercepted,resolve}=Promise.withResolvers();
+ await page.route(leadRoute,resolve,{times:1});
+ await copyDraft.click();
+ const request=await intercepted;
+ await draft.fill('第二版待核对。');
+ await request.continue();
+ await queue.locator('.cm-error').filter({hasText:'草稿已改动'}).waitFor();
+ assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'下周可以量尺。');
+ await page.route(leadRoute,r=>r.fulfill({status:403,json:{error:'当前无法核对联系权限'}}),{times:1});
+ await copyDraft.click();
+ await queue.locator('.cm-error').filter({hasText:'当前无法核对联系权限'}).waitFor();
+ assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'下周可以量尺。');
+ assert.equal(await draft.inputValue(),'第二版待核对。');
+ await queue.getByRole('button',{name:/可以预约视频吗/}).click();
+ await queue.getByRole('button',{name:'查看来信'}).click();
+ const copyContact=inbox.locator('[data-cm=hub-copy-contact]');
+ await copyContact.click({timeout:5000});
+ await page.waitForFunction(()=>window.copied==='test@example.test');
+ // Opt-out in a second session before a stale tab tries to copy the address.
+ const blocked=await context.request.post(origin+'/api/acquisition/lead',{data:{leadId:'shared',action:'block',note:'对方已要求停止联系'}});
+ assert.equal(blocked.status(),200);
+ await page.evaluate(()=>navigator.clipboard.writeText('保持不变'));
+ await copyContact.click();
+ await page.locator('#toast').filter({hasText:'不可联系'}).waitFor({timeout:5000});
+ assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'保持不变');
  assert.deepEqual(errors,[]);console.log('PASS: actual conversation state drives reply summary and filtering across accounts');
 } finally {await browser?.close();if(server&&server.exitCode===null&&server.signalCode===null){server.kill();await once(server,'exit').catch(()=>{});}process.chdir(previous);fs.rmSync(dir,{recursive:true,force:true});}

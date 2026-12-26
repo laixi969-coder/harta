@@ -16,6 +16,26 @@ export function reviewedAngles(customer) {
     .flatMap(p => (p.options || p.angles || []).map(a => ({p, a, key:p.id+'|'+a.id})));
 }
 
+// Keep provenance alongside the text across navigation. Clearing the input
+// explicitly starts a new, independent question.
+export const demandSourceFields = '<input type="hidden" name="demandTopicId"><input type="hidden" name="demandTopicBasis">';
+export function demandRevision(customer, id) {
+  return customer?.problemObservation?.catalog?.find(item => item.id === 'demand:'+id)?.revision;
+}
+export function setDemandSource(form, id='', basis='') {
+  form.elements.demandTopicId.value = id;
+  form.elements.demandTopicBasis.value = basis;
+}
+export function checkDemandSource(form, customer) {
+  const { demandTopicId, demandTopicBasis, readerQuestion, title } = form.elements;
+  if (!demandTopicId?.value || demandRevision(customer,demandTopicId.value) === demandTopicBasis.value) return;
+  const message = '匿名选题已变化或撤回，请重新选择或输入新问题。';
+  const field = readerQuestion || title;
+  field.value = '';
+  field.setCustomValidity(message);
+  form.querySelector('.cm-error').textContent = message;
+}
+
 function creationTopics(customer) {
   const topics = new Map();
   const add = (title, row) => {
@@ -39,7 +59,7 @@ function creationTopics(customer) {
 
 function recentPreview(customer) {
   for (const pack of customer.drops || []) {
-    if (!isRealEvidence(pack)) continue;
+    if (!isRealEvidence(pack) || pack.problemSourceCurrent === false || pack.productReview?.required) continue;
     const shells = packAsSent(pack).shells;
     for (const [platform, posts] of Object.entries(shells)) {
       const post = posts[0];

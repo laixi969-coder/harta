@@ -468,7 +468,10 @@ async function handleApi(req, res, url, origin) {
         return json(res, 202, { workspace: publicWorkspace(result.workspace) });
       }
       if (!Object.hasOwn(handlers, action)) return json(res, 404, { error: '没有这个获客操作' });
-      return json(res, 200, { workspace: publicWorkspace(handlers[action](user.email, body)) });
+      const workspace=handlers[action](user.email, body);
+      // Read-only clipboard checks must not overwrite edits with an older snapshot.
+      if(action==='lead' && ['check-contact','check-reply','check-copy'].includes(body.action))return json(res,200,{ok:true});
+      return json(res, 200, { workspace: publicWorkspace(workspace) });
     } catch (error) { return json(res, 400, { error: error.message || '操作未完成，请重试' }); }
   }
   if (req.method === "GET" && url.pathname === "/api/me") {

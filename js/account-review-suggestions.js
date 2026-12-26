@@ -20,9 +20,12 @@ export function accountReviewSuggestions(group, cohortKey=comparisonKey) {
   if (!group?.accountId || !group.platform || !group.start || !group.end) return [];
   const rows=group.rows || [];
   // Ambiguous duplicated publications are not independent samples.
-  const counts=new Map();
-  for(const row of rows) if(row.publicationId) counts.set(row.publicationId,(counts.get(row.publicationId)||0)+1);
-  const sample=rows.filter(row=>row.publicationId && counts.get(row.publicationId)===1);
+  const counts=new Map(),observations=new Map();
+  for(const row of rows) {
+    counts.set(row.publicationId,(counts.get(row.publicationId)||0)+1);
+    observations.set(row.outcomeId,(observations.get(row.outcomeId)||0)+1);
+  }
+  const sample=rows.filter(row=>row.publicationId && counts.get(row.publicationId)===1 && row.outcomeId && observations.get(row.outcomeId)===1);
   const cohorts=new Map();
   for(const row of sample) {
     const key=cohortKey(row);
@@ -51,7 +54,7 @@ function compareCohort(group,sample) {
     const hypothesis=high[key]===low[key]
       ? `先核对这 ${list.length} 篇作品的${label}是否完整、口径一致，再补录下一统计窗口；暂不把任一作品的写法认定为有效规律。`
       : next(high,low);
-    suggestions.push({id,label,observation,hypothesis,evidenceIds:list.map(row=>row.outcomeId).filter(Boolean),publicationIds:list.map(row=>row.publicationId)});
+    suggestions.push({id,label,observation,hypothesis,evidenceIds:list.map(row=>row.outcomeId),publicationIds:list.map(row=>row.publicationId)});
     return {list,high,low};
   };
   const views=compare('views',sample,'阅读 / 播放','views',(high,low)=>`下一篇先对照${title(high)}与${title(low)}的选题和开头，只调整其中一项；在同账号、同口径窗口记录阅读 / 播放及有效客资，验证差异是否重现。`);
@@ -59,10 +62,14 @@ function compareCohort(group,sample) {
   for(const definition of criteria) {
     const criterion=definition.length>160?definition.slice(0,157)+'…':definition;
     const leads=compare('qualifiedLeads',sample.filter(row=>row.criteria?.trim()===definition),`有效客资（${criterion}）`,`leads:${definition}`,(high,low)=>`下一篇核对${title(high)}与${title(low)}的受众、业务证据和咨询入口，只修改一个承接问题；继续按「${criterion}」记录有效客资，同时记录阅读 / 播放，不把数量差异当作转化率。`);
-    if(!views || !leads || views.list.filter(r=>r.views===views.high.views).length!==1 || leads.list.filter(r=>r.qualifiedLeads===leads.high.qualifiedLeads).length!==1)continue;
-    const reach=views.high,lead=leads.high;
-    if(reach.publicationId===lead.publicationId || !valid(reach,'qualifiedLeads') || reach.criteria?.trim()!==definition || !valid(lead,'views'))continue;
-    suggestions.push({id:`dual:${definition}`,label:'流量与客资分开看',observation:`${title(reach)}的阅读 / 播放较高（${reach.views}），${title(lead)}的有效客资较高（${lead.qualifiedLeads}，${criterion}）；两项目标的领先作品不同。`,hypothesis:`下一篇同时记录流量和有效客资，先对照${title(reach)}与${title(lead)}的受众及咨询入口，只验证一个改动；保留「${criterion}」口径，不用总播放量代替获客效果。`,evidenceIds:[reach.outcomeId,lead.outcomeId].filter(Boolean),publicationIds:[reach.publicationId,lead.publicationId]});
+    if(!views || !leads)continue;
+    // Compare both metrics on exactly the same observed posts, including the
+    // non-leading ones. Other criteria and partial observations stay separate.
+    const paired=views.list.filter(r=>valid(r,'qualifiedLeads') && r.criteria?.trim()===definition);
+    if(paired.length<2)continue;
+    const reach=paired[0],lead=paired.reduce((a,b)=>a.qualifiedLeads>b.qualifiedLeads?a:b);
+    if(reach===lead || reach.views===paired[1].views || paired.some(r=>r!==lead && r.qualifiedLeads===lead.qualifiedLeads))continue;
+    suggestions.push({id:`dual:${definition}`,label:'流量与客资分开看',observation:`${title(reach)}的阅读 / 播放较高（${reach.views}），${title(lead)}的有效客资较高（${lead.qualifiedLeads}，${criterion}）；两项目标的领先作品不同。`,hypothesis:`下一篇同时记录流量和有效客资，先对照${title(reach)}与${title(lead)}的受众及咨询入口，只验证一个改动；保留「${criterion}」口径，不用总播放量代替获客效果。`,evidenceIds:paired.map(r=>r.outcomeId),publicationIds:paired.map(r=>r.publicationId)});
   }
   compare('shares',sample,'分享次数','shares',(high,low)=>`下一篇对照${title(high)}和${title(low)}的读者收获，试着只调整一处值得转给别人的内容，再看同窗口的分享次数。`);
   const salesDefinitions = new Set(sample.filter(row=>

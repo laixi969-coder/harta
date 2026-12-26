@@ -1,6 +1,6 @@
 import { accountReviewSuggestions, reviewExperiment } from './account-review-suggestions.js';
 import { filterReviewWindows } from './account-review-window.js';
-import { latestOutcomes } from './creator-review.js';
+import { latestOutcomes, publicationVersionChanged } from './creator-review.js';
 import { isRealEvidence } from './evidence-kind.js';
 import { comparisonKey, reportingDay, trafficSources, workFormats } from './outcome-context.js';
 import { GROWTH_GOALS, METRICS } from './growth-metrics.js';
@@ -11,18 +11,25 @@ export function reviewEvidence(customer, publications) {
   const published=new Map(publications.filter(p=>p.customerId===customer.id && p.status==='published' && isRealEvidence(p)).map(p=>[p.id,p]));
   const shops=new Map((customer.orderLedger||[]).map(o=>['ledger:'+o.shop,o.timeZone]));
   const byId=new Map();
-  for(const {row,identity} of latestOutcomes(customer)){
+  for(const {row,identity} of latestOutcomes(customer,{includeSuperseded:true})){
     const pub=published.get(row.publicationId);
     if(!pub || !row.accountId || !row.start || !row.end)continue;
     const zone=(row.seriesId?shops.get(row.seriesId):row.timeZone)||'Asia/Shanghai';
     const posted=Number.isFinite(Date.parse(pub.publishedAt))?reportingDay(pub.publishedAt,zone):'';
-    const stale=pub.accountId!==row.accountId || pub.platform!==row.platform ||
-      (row.publicationVersion||1)!==(pub.metadataVersion||1) || (row.revision && row.revision!==pub.revision);
+    const stale=row.publicationSuperseded || row.publicationUnavailable || pub.accountId!==row.accountId || pub.platform!==row.platform || publicationVersionChanged(row,pub);
     const context=comparisonKey(row);
     const cohort=!stale && posted && posted<=row.end && row.source && context ? JSON.stringify([context,zone,posted]) : '';
     byId.set(identity,{...row,posted,zone,stale,cohort,pub});
   }
-  return {published,rows:[...byId.values()],suggestions:group=>accountReviewSuggestions(group,r=>byId.get(r.id)?.cohort)};
+  const canAdopt=group=>!group.pendingAttribution &&
+    new Set(group.rows.map(r=>r.outcomeId)).size===group.rows.length &&
+    new Set(group.rows.map(r=>r.publicationId)).size===group.rows.length &&
+    group.rows.every(r=>{
+      const current=byId.get(r.id);
+      return current && !current.stale && current.posted && current.posted<=group.end && current.source &&
+        current.id && current.id===r.outcomeId && current.publicationId===r.publicationId;
+    });
+  return {published,rows:[...byId.values()],canAdopt,suggestions:group=>accountReviewSuggestions(group,r=>byId.get(r.id)?.cohort)};
 }
 
 const title=row=>row.content?.title||row.content?.cover||'未命名作品';
@@ -62,7 +69,8 @@ export function reviewDecision(evidence, groups, focus, days, spend=[]) {
     const trial=reviewExperiment(group,evidence.suggestions(group));
     if(!trial || group.pendingAttribution)continue;
     const sample=trial.evidenceIds.map(id=>samples.get(id));
-    if(sample.length<2 || sample.some(r=>!r||missing(r)))continue;
+    if(sample.length<2 || sample.some((r,i)=>!r||missing(r)||r.publicationId!==trial.publicationIds[i] ||
+      r.accountId!==group.accountId||r.platform!==group.platform||r.start!==group.start||r.end!==group.end||(r.seriesId||'')!==group.seriesId))continue;
     const row=sample[0],metric=primary(row);
     if(!['views','dual','leads','shares','orders'].includes(trial.id.split(':')[0]))continue;
     const keys=[...new Set([metric,'qualifiedLeads','views'])].filter(k=>
@@ -76,7 +84,7 @@ export function reviewDecision(evidence, groups, focus, days, spend=[]) {
       if(day>=row.start && day<=row.end)minutes.set(x.sourceKey,(minutes.get(x.sourceKey)||0)+x.minutes);
     }
     const result=sample.map(r=>({...r,minutes:minutes.get('p:'+r.publicationId)??null}));
-    return {group,trial,keys,sample:result,row};
+    return {group,trial,keys,sample:result,row,canEdit:group.rows.length<=200 && evidence.canAdopt(group)};
   }
   const first=rows[0],peers=rows.filter(r=>r.accountId===first.accountId && r.platform===first.platform &&
     r.start===first.start && r.end===first.end && r.seriesId===first.seriesId && r.publicationId!==first.publicationId);
@@ -127,7 +135,7 @@ export function reviewDecisionPanel(decision,{esc,button,selection}){
     return `<div data-measure="${key}" ${i?'hidden':''}><ul>${sample.slice(0,3).map(item).join('')}</ul>
       ${sample.length>3?`<details><summary>另 ${sample.length-3} 篇</summary><ul>${sample.slice(3).map(item).join('')}</ul></details>`:''}</div>`;
   };
-  const canEdit=group.rows.length<=200 && group.rows.every(r=>r.outcomeId);
+  const canEdit=decision.canEdit;
   const audience=keys.includes('views')&&sample.some(r=>!r.audienceEvidence)?' · 目标人群待验证':'';
   const leading=key=>{
     const max=Math.max(...sample.map(r=>r.metrics[key])),leaders=sample.filter(r=>r.metrics[key]===max);

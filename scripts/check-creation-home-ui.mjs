@@ -112,6 +112,64 @@ await brief.locator('[name=problemKey]').waitFor();
 await brief.locator('[data-cm=manual-content]').click();
 await page.locator('#content-production [name=title]').waitFor();
 assert.equal(await page.locator('#content-production [name=title]').inputValue(),proposal.angles[0].title);
+// Delay only the response, so the local picker and textarea remain usable.
+async function holdEntry(){
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const pending=page.waitForRequest(request=>request.url().endsWith('/api/using'));
+ const finished=page.waitForResponse(response=>response.url().endsWith('/api/using'));
+ await page.route('**/api/using',async route=>{
+   const response=await route.fetch();
+   await gate;
+   await route.fulfill({response});
+ },{times:1});
+ await home.locator('[data-cm=content-feed]').click();
+ await pending;
+ return async()=>{release();await (await finished).finished();await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));};
+}
+await launch.fill('切换前的问题');
+let resume=await holdEntry();
+await business.selectOption('c2');
+await resume();
+assert.equal(await business.inputValue(),'c2');
+assert.ok(await home.isVisible());
+await business.selectOption('c1');
+resume=await holdEntry();
+await launch.fill('等待期间补写的尺寸问题');
+page.once('dialog',d=>d.accept());
+await resume();
+await editor.waitFor();
+assert.equal(await editor.inputValue(),'等待期间补写的尺寸问题');
+
+// A second session removes a previously allowed topic. The originating
+// browser still holds its old page. No provider is configured in this fixture.
+await nav();
+page.once('dialog',d=>d.accept());
+await home.locator('[data-cm=write-topic]').click();
+await editor.waitFor();
+assert.equal(await editor.inputValue(),question);
+const removed=await context.request.post(origin+'/api/acquisition/demand-topic-revise',
+ {data:{customerId:'c1',leadId:'l1',topicId:'d1',expectedTitle:question,action:'remove',removeDirection:false,confirmed:true}});
+assert.equal(removed.status(),200);
+await page.route('**/api/me',async route=>{
+ const response=await route.fetch();
+ await route.fulfill({response,json:{...await response.json(),modelReady:true}});
+},{times:1});
+const rejected=page.waitForResponse(response=>response.url().endsWith('/api/today'));
+await brief.locator('[data-cm-form=generate] [type=submit]').click();
+assert.equal((await rejected).status(),409);
+await brief.locator('.cm-error').filter({hasText:'匿名选题已变化'}).waitFor();
+page.once('dialog',d=>d.accept());
+await brief.locator('[data-cm=manual-content]').click();
+const manual=page.locator('#content-production [data-cm-form=production-create]');
+await manual.waitFor();
+await manual.locator('[type=submit]').click();
+await manual.locator('.cm-error').filter({hasText:'匿名选题已变化'}).waitFor();
+await home.locator('[data-cm=content-platform]').click();
+await editor.waitFor();
+assert.equal(await editor.inputValue(),'');
+await editor.fill('自行撰写的新问题');
+assert.ok(await editor.evaluate(input=>input.checkValidity()));
 assert.deepEqual(errors,[]);
 console.log('通过：授权选题、制作稿与实时预览、业务隔离、冲突保护及入口与用途独立。');
 }finally{

@@ -100,6 +100,18 @@ it('作者本人求助与评论接受同一范围核对，全国服务不误判�
   expect(opportunities(a,'store',now).ready[0].id).toBe('post:cabinet');
 });
 
+it('城市附带区名不放宽异地核对，明确只服务一地时不把登记地址当作可承接地区',()=>{
+  const customer={id:'store',city:'北京',pitch:'仅在杭州承接橱柜改造服务'};
+  const signals=['北京橱柜改造，怎么预约？','杭州市余杭区橱柜改造，怎么预约？'].map((text,i)=>
+    signal(String(i),text,1,{authorId:'u'+i}));
+  for(const areas of [null,['杭州','余杭'],['杭州市余杭区']]){
+    const businessScopes=areas?[{customerId:customer.id,areas,services:['橱柜改造'],excluded:[]}]:[];
+    const q=opportunities({businessScopes,works:[work],signals},customer.id,now,customer);
+    expect(q.ready.map(s=>s.id)).toEqual(['1']);
+    expect(q.review.map(s=>s.id)).toEqual(['0']);
+  }
+});
+
 it('资料按整组识别不接项目，否定句和街道名称不作为异地或项目冲突',()=>{
   const c={id:'store',city:'杭州',pitch:'只做拉篮安装，暂不接全屋拆除、整屋装修，99元起'};
   const scope=inferBusinessScope(c);

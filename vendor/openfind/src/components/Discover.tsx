@@ -2,7 +2,7 @@ import {SearchSource,sourceIssue} from './SearchSource';
 import { LibraryTools, emptyLibraryFilter, libraryMatches } from './LibraryTools';
 import { collectionTopics } from '../../shared/collection-groups';
 import { MediaImage, MediaGallery } from './Media';
-import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import {
   Search,
   ArrowRight,
@@ -44,27 +44,26 @@ export function Discover() {
   const { data, notify, refresh, navigate, clone, collect, embedded } = useWorkspace();
   const [libraryFilter,setLibraryFilter]=useState({...emptyLibraryFilter});
   const params = new URLSearchParams(location.search);
-  const requestedNote = data.notes.find(n => n.id === params.get('note'));
-  const requestedPlatform = params.get('platform') || requestedNote?.platform;
-  const initialJob =
-    data.jobs.find((j) => j.id === params.get('job')) ||
-    data.jobs.find(
-      (j) =>
-        j.type === 'search' &&
-        (j.platform || 'xiaohongshu') ===
-          (requestedPlatform || data.settings.platform || 'xiaohongshu'),
-    );
+  const mode=data.settings.mode;
+  const requestedNote = data.notes.find(n => n.id === params.get('note') && n.source===mode);
+  const searches=data.jobs.filter(j=>j.type==='search' && j.source===mode);
+  const requestedJob=searches.find(j=>j.id===params.get('job'));
+  const requestedPlatform = params.get('platform') || requestedNote?.platform || requestedJob?.platform;
   const [platform, setPlatform] = useState<Platform>(
     requestedPlatform === 'douyin' || requestedPlatform === 'xiaohongshu'
       ? requestedPlatform
       : data.settings.platform || 'xiaohongshu',
   );
-  const {keyword,setKeyword,suggestions}=useBusinessSearch(params.has('job')?initialJob?.keyword || '':'');
+  const [jobId, setJobId] = useState(requestedJob?.id || '');
+  const platformJobs=searches.filter(j=>(j.platform||'xiaohongshu')===platform);
+  const selectedJob=platformJobs.find(j=>j.id===jobId);
+  const job=selectedJob||platformJobs[0];
+  const {keyword,setKeyword,suggestions}=useBusinessSearch(selectedJob?.keyword||'');
   const issue=sourceIssue(data,platform);
   const [limit, setLimit] = useState(20),
-    [sort, setSort] = useState<SearchInput['sort']>(initialJob?.query?.sort || 'latest'),
+    [sort, setSort] = useState<SearchInput['sort']>(job?.query?.sort || 'latest'),
     [noteType, setNoteType] = useState<SearchInput['noteType']>(
-      initialJob?.query?.noteType || 'all',
+      job?.query?.noteType || 'all',
     ),
     [interval, setInterval] = useState(data.settings.mode === 'live' ? 250 : 1000),
     [prompt, setPrompt] = useState(''),
@@ -84,23 +83,25 @@ export function Discover() {
     [detail, setDetail] = useState<Note | null>(requestedNote || null),
     [detailBusy, setDetailBusy] = useState(''),
     [zipBusy, setZipBusy] = useState(false),
-    [jobId, setJobId] = useState(params.get('job') || ''),
     [planText, setPlanText] = useState('');
   const topics = useMemo(() => collectionTopics(data.notes, data.jobs, data.workflows), [data.notes, data.jobs, data.workflows]);
-  const searches = data.jobs.filter(
-    (j) => j.type === 'search' && (j.platform || 'xiaohongshu') === platform,
-  );
-  const job = searches.find((j) => j.id === jobId) || searches[0];
   const apiSource = data.sources?.[platform]?.provider;
   const provider = apiSource==='redfox' ? 'RedFox' : apiSource==='tikhub' ? 'TikHub' : '';
   const running =
     data.jobs.some((j) => j.status === 'running') ||
     data.workflows.some((w) => w.status === 'running');
+  // A late plan must not start a request after the operator edited the form.
+  // A submitted job may still finish, but cannot reclaim a different view.
+  const planRevision=useRef(0), viewRevision=useRef(0);
+  useLayoutEffect(()=>()=>{planRevision.current++;},
+    [platform,mode,keyword,prompt,issue,limit,sort,noteType,interval,forceRefresh,running]);
+  useLayoutEffect(()=>()=>{viewRevision.current++;},[platform,mode]);
   const notes = useMemo(() => {
-    const byId = new Map(data.notes.map((n) => [n.id, n]));
-    if (scope === 'library' || !job) return data.notes.filter(n => n.platform === platform && n.source === data.settings.mode);
+    const available=data.notes.filter(n=>n.platform===platform && n.source===mode);
+    if (scope === 'library' || !job) return available;
+    const byId = new Map(available.map((n) => [n.id, n]));
     return (job?.resultIds || []).map((id) => byId.get(id)).filter((n): n is Note => !!n);
-  }, [data.notes, data.settings.mode, job, scope, platform]);
+  }, [data.notes, mode, job, scope, platform]);
   const firstSearch = !job && !notes.length;
   const Results = firstSearch ? 'details' : 'section';
   const priorities = useMemo(
@@ -154,6 +155,7 @@ export function Discover() {
   }
   async function start(overrides: Partial<SearchInput> = {}) {
     if (issue || running || busy) return;
+    const revision=viewRevision.current;
     setBusy(true);
     try {
       const input = {
@@ -168,6 +170,7 @@ export function Discover() {
         ...overrides,
       };
       const j = await api<Job>('/jobs', input);
+      if(revision!==viewRevision.current)return;
       setJobId(j.id);
       history.replaceState(null, '', workbenchLocation({platform: input.platform, job: j.id}, 'discover'));
       setSelected([]);
@@ -184,7 +187,8 @@ export function Discover() {
     }
   }
   async function agentRun() {
-    if (!prompt.trim()) return;
+    if (issue || planning || busy || running || !prompt.trim()) return;
+    const revision=planRevision.current;
     setPlanning(true);
     try {
       const p = await api<{
@@ -194,6 +198,7 @@ export function Discover() {
         noteType: SearchInput['noteType'];
         explanation: string;
       }>('/intent', { text: prompt });
+      if(revision!==planRevision.current || (embedded && !window.frameElement?.getClientRects().length))return;
       setKeyword(p.keyword);
       setLimit(p.limit);
       setSort(p.sort);
@@ -292,7 +297,7 @@ export function Discover() {
             onChange={(e) => setPrompt(e.target.value)}
             maxLength={2000}
           />
-          <button className="btn primary" disabled={!!issue || !prompt.trim() || planning || running}>
+          <button className="btn primary" disabled={!!issue || !prompt.trim() || planning || busy || running}>
             {planning ? (
               <Busy text="理解中" />
             ) : (
@@ -416,7 +421,7 @@ export function Discover() {
                 <button
                   type="submit"
                   className="btn primary"
-                  disabled={!!issue || busy || running || !keyword.trim()}
+                  disabled={!!issue || busy || planning || running || !keyword.trim()}
                 >
                   {busy ? (
                     <Busy />

@@ -153,7 +153,7 @@ export function customerHub(ui){
     const source=s=>s?'<small>'+esc([s.title,s.accountName,s.metadataVersion&&'第 '+s.metadataVersion+' 版'].filter(Boolean).join(' · '))+'</small>':'';
     const message=m=>`<article class="hub-message" tabindex="-1" data-message-id="${esc(m.id)}"><small>${esc(m.intake?.title||m.channel||'消息')} · ${m.direction==='inbound'?'客户来信':'已发送'} · ${m.source==='openfind_inbox'?esc(m.timeLabel||'平台时间未知')+' · 同步于 ':''}${stamp(messageTime(m))}</small>
       ${source(m.publicationSnapshot)}
-      <p>${esc(m.text)}</p>${m.intake?`<p>授权回复${esc(m.intake.contactType||'方式')}　${esc(m.intake.contact)} ${pending.has(m.id)&&!blocked?button('hub-copy-contact','复制',m.id):''}${m.intake.preferred?' · 希望预约 '+esc(m.intake.kind==='consultation'?new Date(m.intake.preferred).toLocaleString('zh-CN'):m.intake.preferred):''}</p>`:''}
+      <p>${esc(m.text)}</p>${m.intake?`<p>授权回复${esc(m.intake.contactType||'方式')}　${esc(m.intake.contact)} ${pending.has(m.id)&&!blocked&&l.route!=='无法联系'?button('hub-copy-contact','复制',m.id):''}${m.intake.preferred?' · 希望预约 '+esc(m.intake.kind==='consultation'?new Date(m.intake.preferred).toLocaleString('zh-CN'):m.intake.preferred):''}</p>`:''}
       ${pending.has(m.id)&&!corrections.has(m.id)?guide(m):''}${replyForm(m)}
       ${m.timeHistory?.length?'<small>已更正发送时间 · '+esc(m.timeHistory.at(-1).note)+'</small>':''}</article>`;
     const history=messages.filter(m=>!pending.has(m.id)&&(m.direction==='inbound'||['sent_manual','sent_platform'].includes(m.status)));

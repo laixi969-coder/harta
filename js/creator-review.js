@@ -3,36 +3,46 @@ import {CONTENT_JOBS,contentJob} from './content-job.js';
 import { GROWTH_GOALS, METRICS } from './growth-metrics.js';
 import { isRealEvidence } from './evidence-kind.js';
 
+// A missing legacy version is unknown. Never infer a correction by treating
+// it as version one, or by comparing a snapshot to a different business.
+export function publicationVersionChanged(row,publication) {
+  const version=row.publicationVersion,current=publication.metadataVersion;
+  return (Number.isSafeInteger(version) && version>0 && Number.isSafeInteger(current) && current>0 && version!==current) ||
+    Boolean(row.revision && publication.revision && row.revision!==publication.revision);
+}
+
 // Keep the newest observation for each actual publication and exact window.
 // Historical entries without a publication ID are grouped by post + account,
 // and remain labelled as unlinked rather than being treated as verified posts.
-export function latestOutcomes(customer = {}) {
+export function latestOutcomes(customer = {},{includeSuperseded=false}={}) {
   const result=[],seen=new Set();
   for(const pack of [...(customer.drops || []), ...(customer.packs || [])]) {
     if(!isRealEvidence(pack))continue;
     for(const [key,rows] of Object.entries(pack.outcomes || {})) for(const row of rows || []) {
-      if(!isRealEvidence(row) || !row.platform || beforePublication(row))continue;
+      if(!isRealEvidence(row) || row.publicationUnavailable || !row.platform || beforePublication(row))continue;
       const identity=JSON.stringify([pack.id,key,row.publicationId || '',row.accountId || '',row.platform,row.start,row.end]);
       if(seen.has(identity))continue;
       seen.add(identity);result.push({pack,key,row,identity});
     }
   }
   for(const row of customer.accountReviewOutcomes || []) {
-    if(!isRealEvidence(row) || !row.platform || !row.publicationId || beforePublication(row))continue;
+    if(!isRealEvidence(row) || (!includeSuperseded && (row.publicationSuperseded || row.publicationUnavailable)) || !row.platform || !row.publicationId || beforePublication(row))continue;
     const identity=JSON.stringify(['external',row.publicationId,row.accountId || '',row.platform,row.start,row.end]);
     if(seen.has(identity))continue;
     seen.add(identity);result.push({pack:null,key:'',row,identity});
   }
   // A ledger measures payments, not traffic. Only reuse a separately
   // recorded context for this exact publication, revision and window.
-  const periodKey = r => JSON.stringify([r.publicationId,r.platform,r.accountId,r.start,r.end,r.goal]);
-  const byPeriod = new Map(result.filter(item=>item.row.publicationId).map(({row})=>[periodKey(row),row]));
+  const periodKey = (r,zone) => JSON.stringify([r.publicationId,r.platform,r.accountId,r.start,r.end,r.goal,zone||'Asia/Shanghai']);
+  const byPeriod = new Map(result.filter(({row})=>row.publicationId && !row.publicationSuperseded).map(({row})=>[periodKey(row,row.timeZone),row]));
+  const shops=new Map((customer.orderLedger||[]).map(order=>[order.shop,order.timeZone]));
   for (const window of customer.orderReviewWindows || []) {
     if (window.stale || !isRealEvidence(window)) continue;
     for (const row of window.rows || []) {
+      if(!isRealEvidence(row) || row.publicationUnavailable || !row.publicationId)continue;
       const identity = JSON.stringify(['order-ledger', window.id, row.publicationId]);
-      const known=byPeriod.get(periodKey(row));
-      const matches=known && (known.revision ? known.revision===row.revision :
+      const known=byPeriod.get(periodKey(row,shops.get(window.shop)));
+      const matches=known?.id && (known.revision ? known.revision===row.revision :
         known.publicationVersion && known.publicationVersion===row.publicationVersion);
       const observation=matches ? {...row,...outcomeContext(known),contextId:known.id} : row;
       result.push({pack:null,key:'',row:observation,identity,pendingAttribution:window.pending});
@@ -140,8 +150,8 @@ export function reviewGoalResult(row) {
 export function accountMemoryCurrent(customer,memory,comparisons,scope={}) {
   const stale=new Set([...(customer.packs||[]),...(customer.drops||[])].filter(p=>p.problemSourceCurrent===false).map(p=>p.id));
   const applies=row=>(!scope.accountId || row.accountId===scope.accountId) &&
-    (!scope.distribution || !row.trafficSource || row.trafficSource===scope.distribution) &&(!scope.goal || row.goal===scope.goal) &&
-    (!scope.format || !row.workFormat || row.workFormat===scope.format);
+    (!scope.distribution || row.trafficSource===scope.distribution) &&(!scope.goal || row.goal===scope.goal) &&
+    (!scope.format || row.workFormat===scope.format);
   if(memory?.outcomeId && memory.packId){
     return !stale.has(memory.packId) && latestOutcomes(customer).some(({row,pack})=>pack?.id===memory.packId && row.id===memory.outcomeId &&
       (!scope.platform || row.platform===scope.platform) && applies(row));
@@ -150,6 +160,7 @@ export function accountMemoryCurrent(customer,memory,comparisons,scope={}) {
   const e=memory.evidence;if(!e || !Array.isArray(e.rows))return false;
   if(stale.size && latestOutcomes(customer).some(({pack,row})=>stale.has(pack?.id)&&e.rows.some(r=>r.publicationId===row.publicationId)))return false;
   const current=(e.filterGoal ? comparableOutcomes(customer,e.filterGoal) : comparisons || comparableOutcomes(customer)).find(g=>sameReviewGroup(g,e));
+  if(current?.pendingAttribution)return false;
   if(current && ((scope.accountId && scope.accountId!==current.accountId) || (scope.platform && scope.platform!==current.platform) || !current.rows.every(applies)))return false;
   return Boolean(current && comparisonEvidence(current)===comparisonEvidence(e));
 }

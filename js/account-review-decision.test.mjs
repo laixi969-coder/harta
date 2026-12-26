@@ -59,3 +59,38 @@ it('只用最新有效记录，不以旧结果或示例补齐，缺失不当成�
   customer.accountReviewOutcomes=[];
   expect(decide().issue).toContain('还没有');
 });
+
+it('流量和客资的领先作品不同时，保留有同口径完整记录的非领先作品',()=>{
+  const {customer,publications,records,decide}=fixture();
+  for(const [id,views,qualifiedLeads,criteria] of [['c',600,2,'按联系人去重'],['d',2000,8,'按企业']]){
+    publications.push({...publications[0],id});
+    customer.accountReviewOutcomes.push({...records[0],id:'outcome-'+id,publicationId:id,criteria,metrics:{views,qualifiedLeads}});
+  }
+  records.forEach(r=>r.goal='reach_leads');
+  const result=decide();
+  expect(result.trial.id).toBe('dual:按联系人去重');
+  expect(result.sample.map(r=>r.publicationId)).toEqual(['b','c','a']);
+  expect(result.trial.evidenceIds).toEqual(['result1','outcome-c','result0']);
+});
+
+it('样本缺少独立的观察编号时，不把同一份证据画成两篇作品',()=>{
+  const {records,decide}=fixture();
+  records[1].id=records[0].id;
+  expect(decide().trial).toBeUndefined();
+  records[1].id='';
+  expect(decide().trial).toBeUndefined();
+});
+
+it('订单窗口不借用异地日期对应的流量依据，示例订单不能参与对照',()=>{
+  const {customer,records}=fixture();
+  records.forEach(r=>r.goal='sales');
+  const ledger=records.map(({id,trafficSource,workFormat,offer,...r})=>({...r,id:'ledger'+id,seriesId:'ledger:店',metrics:{orders:2}}));
+  customer.orderLedger=[{shop:'店',timeZone:'America/New_York'}];
+  customer.orderReviewWindows=[{id:'store',shop:'店',rows:ledger}];
+  const group=()=>comparableOutcomes(customer,'sales')[0];
+  expect(group().rows.every(r=>!r.trafficSource)).toBe(true);
+  customer.orderLedger[0].timeZone='Asia/Shanghai';
+  expect(group().rows.every(r=>r.trafficSource==='natural')).toBe(true);
+  ledger[1].demo=true;
+  expect(group()).toBeUndefined();
+});

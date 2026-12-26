@@ -2014,6 +2014,13 @@ function bind() {
 }
 
 let customerOpenRequest = 0;
+function setBusiness(id) {
+  // Switching the local picker is also a new navigation decision. A pending
+  // /using response for another business must not replace this workspace.
+  if (id !== (state.openedId || state.workspace.usingId)) customerOpenRequest++;
+  state.openedId = id;
+  state.packId = '';
+}
 async function useCustomer(id, packId, contentOnly = false) {
   const request = ++customerOpenRequest, fromView = state.view;
   try {
@@ -2099,10 +2106,15 @@ async function boot() {
   bind();
   refreshCharCounts();
   const connectionReturn = new URLSearchParams(location.search).get('platform_connection') === 'return';
-  nav(connectionReturn ? 'connections' : 'workbench');
+  // Before bind() runs, the browser still follows the real navigation links.
+  // Only accept a destination exposed by this page, never an arbitrary hash.
+  const startupLink = [...document.querySelectorAll('a[data-nav]')]
+    .find(link => link.hash && link.hash === location.hash);
+  nav(connectionReturn ? 'connections' : startupLink?.dataset.nav || 'workbench');
   if (connectionReturn) history.replaceState(null, '', '/');
+  else if (startupLink) history.replaceState(null, '', location.pathname + location.search);
   await resumeOpenFindHandoff();
-  resumeAcquisitionRoute();
+  if (!startupLink) resumeAcquisitionRoute();
   // 刷新前正在出的档，刷新后也得有人等它：轮询丢了页面就会永远说「正在出档」。
   // 可能不止一个在跑，全都盯上。
   for (const c of state.workspace.customers || []) {
@@ -2867,7 +2879,7 @@ document.body.addEventListener("input", (e) => {
 });
 
 installGrowthUI({ getWorkspace: () => state.workspace, setWorkspace: value => { state.workspace = value; }, render: renderToday, toast });
-installAcquisitionUI({ writeSavedTopic, getBusiness:()=>state.openedId || state.workspace.usingId, setBusiness:id=>{state.openedId=id;state.packId='';}, getWorkspace: () => state.workspace, setWorkspace: value => { state.workspace = value; }, render: renderToday, toast, nav, openKnowledge: customerId => {
+installAcquisitionUI({ writeSavedTopic, getBusiness:()=>state.openedId || state.workspace.usingId, setBusiness, getWorkspace: () => state.workspace, setWorkspace: value => { state.workspace = value; }, render: renderToday, toast, nav, openKnowledge: customerId => {
   state.openedId = customerId;
   state.packId = '';
   nav('today');
@@ -2893,7 +2905,7 @@ installCommerceUI({getWorkspace:()=>state.workspace,setWorkspace:value=>{state.w
   },
   openPublication,
   getBusiness:()=>state.openedId || state.workspace.usingId,
-  setBusiness:id=>{state.openedId=id;state.packId='';},
+  setBusiness,
   openContent:async(id,packId='')=>{const opened=await useCustomer(id,packId,!state.workspace.customers.find(c=>c.id===id)?.packs?.some(p=>p.id===packId));if(opened)document.querySelector('[data-workspace-view=content]')?.click();return opened;},
   openLegacy:(id,mode,source)=>openAcquisitionContext(id,mode==='legacy'?'content':mode,source),
   openLegacyLead:(id,leadId)=>openAcquisitionContext(id,'leads',leadId)
