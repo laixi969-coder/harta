@@ -3,6 +3,23 @@
 export const trafficSources = {natural:'自然流量',paid:'付费流量',mixed:'混合流量'};
 export const workFormats = {image:'图文',video:'短视频',article:'文章',live:'直播'};
 
+// Reports use calendar dates. Persist the reporting zone so that a later
+// review in another browser or on a UTC server reaches the same result.
+let calendar, calendarZone;
+export function reportingDay(instant, timeZone='Asia/Shanghai') {
+  if (typeof timeZone!=='string' || !timeZone || timeZone.length>100) throw new Error('请核对统计时区');
+  if (timeZone!==calendarZone) {
+    try { calendar=new Intl.DateTimeFormat('sv-SE',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'}); }
+    catch { throw new Error('请核对统计时区'); }
+    calendarZone=timeZone;
+  }
+  return calendar.format(new Date(instant));
+}
+export function beforePublication(row, publishedAt=row?.publishedAt) {
+  if (!row?.end || !publishedAt) return false;
+  return !Number.isFinite(Date.parse(publishedAt)) || row.end < reportingDay(publishedAt,row.timeZone);
+}
+
 export function outcomeContext(row) {
   const context = {};
   for (const [key, choices] of [['trafficSource',trafficSources],['workFormat',workFormats]]) {

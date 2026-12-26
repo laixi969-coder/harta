@@ -159,3 +159,12 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 
   .lead-review .results-toolbar .field-label{min-width:0}
   .lead-review .results-toolbar .input-with-icon{flex:1 1 130px;min-width:0}
 }
+
+.source-recovery:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 12px;
+  font-size: 14px;
+}

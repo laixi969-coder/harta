@@ -50,7 +50,7 @@ export function conversationHold(text = '') {
 
 export function verifiedLeadSignal(signal, workIds) {
   return isRealEvidence(signal) && signal.status === 'confirmed' && !signal.isAuthorReply &&
-    (!signal.workId || workIds.has(signal.workId)) && (signal.sourceType !== 'search_summary' || Boolean(signal.searchVerification));
+    (!signal.workId || workIds===null || workIds.has(signal.workId)) && (signal.sourceType !== 'search_summary' || Boolean(signal.searchVerification));
 }
 
 // The service hashes [entryId, externalId]. Linking an entry to a post changes
@@ -67,12 +67,12 @@ export function contactIdentity(lead) {
     ? ['platform',lead.platform,lead.authorId] : ['record',lead.id]);
 }
 
-// A refusal can pause follow-up before review. It is not qualification evidence.
+// Excluding a business opportunity is not permission to resume contact.
 export function pendingRefusals(acquisition,customerId,now=Date.now()) {
   const works=new Map((acquisition.works||[]).filter(w=>w.customerId===customerId && isRealEvidence(w)).map(w=>[w.id,w]));
   const latest=new Map();
   for (const s of acquisition.signals||[]) {
-    if (s.customerId!==customerId || !isRealEvidence(s) || s.status!=='pending' || s.isAuthorReply ||
+    if (s.customerId!==customerId || !isRealEvidence(s) || !['pending','excluded'].includes(s.status) || s.isAuthorReply ||
         !s.platform || !s.authorId?.trim() || s.sourceType==='search_summary' || !refusal(s.text)) continue;
     const work=works.get(s.workId);
     if (s.workId ? !work || work.platform!==s.platform || work.authorId===s.authorId :

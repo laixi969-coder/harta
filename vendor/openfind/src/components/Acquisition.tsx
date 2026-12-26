@@ -1,3 +1,4 @@
+import {SearchSource,sourceIssue} from './SearchSource';
 import {useBusinessSearch} from '../business-search';
 import { acquisitionLimits } from '../../shared/collection-limits';
 import { parseWorkLinks } from '../../shared/work-links';
@@ -28,6 +29,8 @@ export function Acquisition() {
   let linkInfo:ReturnType<typeof parseWorkLinks>|undefined;
   try { if(linksText.trim()) linkInfo=parseWorkLinks(linksText); } catch {}
   const {keyword,setKeyword,suggestions}=useBusinessSearch(data.jobs,platform,data.settings.mode,new URLSearchParams(location.search).has('workflow') ? initial?.input.keyword||'' : '');
+  const sourcePlatform=inputKind==='links'?linkInfo?.platform:platform;
+  const issue=sourcePlatform?sourceIssue(data,sourcePlatform,true,inputKind==='links'):'';
   const [searchLimit, setSearchLimit] = useState(10);
   const [noteType, setNoteType] = useState<'all'|'image'|'video'>(initial?.input.noteType || 'all');
   const [maxNotes, setMaxNotes] = useState(3);
@@ -54,6 +57,7 @@ export function Acquisition() {
       history.replaceState(null, '', workbenchLocation({workflow: id}, 'acquisition'));
   }
   async function start() {
+    if(issue)return;
     setBusy(true);
     try {
       const pasted=inputKind==='links'?parseWorkLinks(linksText):undefined;
@@ -72,7 +76,6 @@ export function Acquisition() {
       });
       select(w.id);
       await refresh();
-      notify('任务已开始，结果会自动同步到 Harta');
     } catch (e) {
       notify((e as Error).message, true);
     } finally {
@@ -128,6 +131,7 @@ export function Acquisition() {
           </div>
           <SourceTag source={inputKind==='links'?'live':data.settings.mode} />
         </div>
+        {sourcePlatform && <SearchSource key={sourcePlatform} platform={sourcePlatform} issue={issue}/>}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -209,7 +213,7 @@ export function Acquisition() {
               />
               作品不足时补充搜索
             </label>}
-            <button className="btn primary" disabled={busy || active || !(inputKind==='links'?linksText.trim():keyword.trim())}>
+            <button className="btn primary" disabled={!!issue || busy || active || !(inputKind==='links'?linksText.trim():keyword.trim())}>
               <Play size={15} />
               {inputKind==='links'?'读取评论并筛选':'一键执行获客'}
             </button>

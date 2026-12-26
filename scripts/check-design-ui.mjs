@@ -62,10 +62,10 @@ try{
   assert.ok((await library.boundingBox()).y<700,'Library entry should be visible in the first desktop viewport');
   await contrastCheck(page,'light');await page.screenshot({path:path.join(output,'content-desktop.png')});
   const tabs=page.getByRole('tablist',{name:'内容工作区'});
-  for(const [name,id] of [['排期与直播','schedule'],['账号复盘','review'],['选题与雷达','ideas'],['内容库','library']]){
+  for(const [name,id] of [['排期与直播','schedule'],['获客分析','review'],['选题池','ideas'],['内容库','library']]){
     await tabs.getByRole('tab',{name,exact:true}).click();assert.equal(await page.locator('#content-panel-'+id).isVisible(),true);assert.equal(await page.locator('#cm-content-home [role=tabpanel]:visible').count(),1);
   }
-  await tabs.getByRole('tab',{name:'选题与雷达',exact:true}).click();await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));await tabs.getByRole('tab',{name:'内容库',exact:true}).click();assert.ok((await library.boundingBox()).y>=0,'Switching away from a scrolled task returns to the beginning');
+  await tabs.getByRole('tab',{name:'选题池',exact:true}).click();await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));await tabs.getByRole('tab',{name:'内容库',exact:true}).click();assert.ok((await library.boundingBox()).y>=0,'Switching away from a scrolled task returns to the beginning');
   await tabs.getByRole('tab',{name:'内容库',exact:true}).press('ArrowRight');assert.equal(await page.locator('#content-tab-schedule').getAttribute('aria-selected'),'true');
   await page.locator('#content-tab-schedule').press('Home');assert.equal(await page.locator('#content-tab-library').getAttribute('aria-selected'),'true');
   await page.locator('#content-production > summary').click();await page.locator('[data-cm-form=production-create] [name=title]').fill('未保存的脚本主题');
@@ -82,6 +82,11 @@ try{
   assert.equal(await page.locator('#cm-content-scope [name=creationEntry]').inputValue(),'feed');
   assert.equal(await page.locator('#cm-content-scope [name=distributionIntent]').inputValue(),'mixed');
   const priorWorkspace=await (await context.request.get(origin+'/api/workspace')).json();let intentRequest;
+  // The simulated provider is configured. Its response is controlled below.
+  await page.route('**/api/me',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),modelReady:true}});
+  },{times:1});
   await page.route('**/api/today',async route=>{intentRequest=route.request().postDataJSON();await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(priorWorkspace)});});
   const intentSubmitted=page.waitForResponse(r=>r.url().endsWith('/api/today'));
   await page.locator('#cm-content-scope [data-cm-form=generate] button[type=submit]').click();await intentSubmitted;
@@ -94,7 +99,10 @@ try{
   await tabs.getByRole('tab',{name:'排期与直播',exact:true}).click();assert.equal(await page.locator('#content-live').isVisible(),true);await tabs.getByRole('tab',{name:'内容库',exact:true}).click();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Mobile content must not overflow');
   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:path.join(output,'content-mobile.png')});
-  await page.locator('[data-theme-toggle]').click();await contrastCheck(page,'dark');await page.screenshot({path:path.join(output,'content-mobile-dark.png')});
+  await page.locator('#mobile-menu-toggle').click();
+  await page.locator('[data-theme-toggle]').click();
+  await page.locator('[data-close-navigation]').click();
+  await contrastCheck(page,'dark');await page.screenshot({path:path.join(output,'content-mobile-dark.png')});
   await page.setViewportSize({width:1440,height:960});
   await contrastCheck(page,'desktop dark');await page.screenshot({path:path.join(output,'content-desktop-dark.png')});
   await page.setViewportSize({width:390,height:844});

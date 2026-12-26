@@ -1,6 +1,7 @@
 import { assessComment, intentScore, laterDecision } from './demand-assessment.js';
 import { demandLanguage, demandPriority, ambiguousFollowUp } from './demand-rules.js';
-import { isRealEvidence } from './evidence-kind.js';
+import { demandScopeMatcher } from './demand-scope.js';
+import { isRealEvidence, isResearchComment } from './evidence-kind.js';
 import { blockedContactIdentities, contactIdentity, pendingRefusals, refusedContact } from './contact-boundaries.js';
 import { publicationIdentity } from './publication-identity.js';
 
@@ -11,7 +12,8 @@ const ranked = (a,b) => b.score-a.score || (Date.parse(b.publishedAt)||0)-(Date.
 
 // All unreviewed evidence stays available in the archive. Only a reviewed post
 // becomes a stored signal. Recompute its evidence on the server before accepting.
-export function opportunities(a,customerId,now=Date.now()) {
+export function opportunities(a,customerId,now=Date.now(),customer={}) {
+  const matchScope=demandScopeMatcher(a,customer?.id===customerId?customer:{id:customerId});
   const scoped = key => (a[key]||[]).filter(x=>x.customerId===customerId && isRealEvidence(x));
   const works=new Map(scoped('works').map(w=>[w.id,w]));
   const byUrl=new Map(scoped('publications').filter(p=>p.status==='published'&&p.url)
@@ -37,17 +39,23 @@ export function opportunities(a,customerId,now=Date.now()) {
     } else if (!result.withinSevenDays || source==='搜索摘要') {
       if (language.demand || post || source==='搜索摘要' || !w) review.push({...item,reason:source==='搜索摘要'?'需回源核实':result.ageDays==null?'日期待确认':'超过 7 天，需确认需求是否仍在'});
     } else if (s.openfindSemantic?.verdict==='discussion'){
-      if(/[？?]|怎么|为什么|如何/.test(s.text))research.push(item);
+      if(isResearchComment(s)&&/[？?]|怎么|为什么|如何/.test(s.text))research.push(item);
     } else if ((result.recommended||post) && !s.fitExcluded) {
+      const fit=matchScope(s.text);
+      if(fit.review){
+        review.push({...item,reason:fit.reason});
+        return;
+      }
       if(post)item.reason='作者本人在寻找方案，需核实是否已解决';
       const rank=demandPriority(s.text,{keyword:s.keyword??w?.keyword,needTerms:s.needTerms});
-      priorities.set(item,post?3:rank.priority);
-      if(!post && rank.matched)item.reason='原话提到本批业务词，'+item.reason;
+      priorities.set(item,{fit:fit.tier,rank:post?3:rank.priority});
+      if(fit.reason)item.reason=fit.reason;
+      else if(!post && rank.matched)item.reason='原话提到本批业务词，'+item.reason;
       else if(!post && rank.vague)item.reason='先核对所求链接或同款对应的物件';
       ready.push(item);
     } else if (language.priceOnly||language.demand||['purchase','service'].includes(s.openfindSemantic?.verdict)) {
       review.push({...item,reason:s.fitExcluded?'不符合本批筛选条件':language.priceOnly?'只有问价，先核实用途':'需结合上下文确认意向'});
-    } else if (/[？?]|怎么|为什么|如何/.test(s.text)) research.push(item);
+    } else if (isResearchComment(s)&&/[？?]|怎么|为什么|如何/.test(s.text)) research.push(item);
   }
   for(const s of signals) {
     if(s.sourceType==='request_post'){seenPosts.add(s.workId);continue;}
@@ -72,7 +80,8 @@ export function opportunities(a,customerId,now=Date.now()) {
   for(const s of signals) if(!s.workId && s.status==='pending'&&!s.isAuthorReply)
     consider(s,null,intentScore(s.text||'',s.publishedAt,'',now));
   const distinct=new Map();
-  for(const row of ready.sort((a,b)=>priorities.get(b)-priorities.get(a)||ranked(a,b)))
+  for(const row of ready.sort((a,b)=>priorities.get(b).fit-priorities.get(a).fit ||
+      priorities.get(b).rank-priorities.get(a).rank || ranked(a,b)))
     if(!distinct.has(identity(row)))distinct.set(identity(row),row);
   return {ready:[...distinct.values()],review:review.sort(ranked),research:research.sort(ranked)};
 }

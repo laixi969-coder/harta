@@ -1,4 +1,5 @@
-import { copyKey, edited, shellKey } from "./pack-edits.js";
+import { isRealEvidence } from './evidence-kind.js';
+import { copyKey, edited, shellKey, packAsSent } from "./pack-edits.js";
 import { contentItemKey, contentStateOf } from "./content-workflow.js";
 import { CONTENT_FIELDS } from './platform-content.js';
 
@@ -28,6 +29,35 @@ export function attributionEntries(pack) {
     });
   }
   return entries;
+}
+
+// The exact version selected in the registration form must also be the one
+// counted as waiting for a link. A mark alone is never evidence of traffic.
+export function publicationPosts(customer,states) {
+  const posts=new Map();
+  for(const pack of [...(customer?.drops||[]),...(customer?.packs||[])]){
+    if(!isRealEvidence(pack) || !(pack.tier==='今日'||pack.origin?.mode==='organic'))continue;
+    const marked=states && new Set(attributionEntries(pack).filter(e=>e.platform &&
+      e.contentKeys.every(key=>contentStateOf(states,key).status==='published')).map(e=>e.key));
+    if(marked && !marked.size)continue;
+    for(const [platform,rows] of Object.entries(packAsSent(pack).shells)){
+      rows.forEach((content,index)=>{
+        if(marked && !marked.has(shellFeedbackKey(pack.id,platform,index)))return;
+        const key=JSON.stringify([pack.id,platform,index]);
+        const title=content.title||content.cover||content.body?.slice(0,30)||platform+'内容';
+        posts.set(key,{key,packId:pack.id,platform,index,title,content});
+      });
+    }
+  }
+  return [...posts.values()];
+}
+
+export function pendingPublicationLinks(customer,acquisition,states={}) {
+  const registered=new Set((acquisition.publications||[])
+    .filter(p=>p.customerId===customer.id&&isRealEvidence(p)&&p.status==='published')
+    .map(p=>JSON.stringify([p.packId,p.platform,p.index,p.content])));
+  return publicationPosts(customer,states).filter(p=>
+    !registered.has(JSON.stringify([p.packId,p.platform,p.index,p.content])));
 }
 
 export function customerAttributions(customer) {

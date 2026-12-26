@@ -1,4 +1,4 @@
-import {outcomeContext,reviewContextText} from './outcome-context.js';
+import {beforePublication,outcomeContext,reviewContextText} from './outcome-context.js';
 import {CONTENT_JOBS,contentJob} from './content-job.js';
 import { GROWTH_GOALS, METRICS } from './growth-metrics.js';
 import { isRealEvidence } from './evidence-kind.js';
@@ -11,14 +11,14 @@ export function latestOutcomes(customer = {}) {
   for(const pack of [...(customer.drops || []), ...(customer.packs || [])]) {
     if(!isRealEvidence(pack))continue;
     for(const [key,rows] of Object.entries(pack.outcomes || {})) for(const row of rows || []) {
-      if(!isRealEvidence(row) || !row.platform)continue;
+      if(!isRealEvidence(row) || !row.platform || beforePublication(row))continue;
       const identity=JSON.stringify([pack.id,key,row.publicationId || '',row.accountId || '',row.platform,row.start,row.end]);
       if(seen.has(identity))continue;
       seen.add(identity);result.push({pack,key,row,identity});
     }
   }
   for(const row of customer.accountReviewOutcomes || []) {
-    if(!isRealEvidence(row) || !row.platform || !row.publicationId)continue;
+    if(!isRealEvidence(row) || !row.platform || !row.publicationId || beforePublication(row))continue;
     const identity=JSON.stringify(['external',row.publicationId,row.accountId || '',row.platform,row.start,row.end]);
     if(seen.has(identity))continue;
     seen.add(identity);result.push({pack:null,key:'',row,identity});

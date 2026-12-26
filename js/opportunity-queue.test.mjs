@@ -1,6 +1,7 @@
 import {it,expect} from 'vitest';
 import {assessComment} from './demand-assessment.js';
 import {opportunities} from './opportunity-queue.js';
+import {inferBusinessScope} from './demand-scope.js';
 
 const now=Date.parse('2026-12-21T06:00:00Z');
 const at=minutes=>new Date(now-minutes*60000).toISOString();
@@ -52,4 +53,112 @@ it('优先核实相符业务和带尺寸的原话，含糊追问回到上文，�
   expect(q.ready.map(r=>r.id)).toEqual(['r2','r1','r0']);
   expect(q.review.map(r=>r.id)).toEqual(['r3']);
   expect(q.review[0].reason).toMatch(/日期待确认.*上文/);
+});
+
+it('先看本人原话中的项目和地点，异地或明确不接保留原因，IP 和作品信息不能代替本人地址',()=>{
+  const scope={customerId:'store',areas:['杭州市'],services:['拉篮安装'],excluded:['整屋装修']};
+  const candidates=[
+    '宽 30 厘米，明天可以上门吗？',
+    '旧柜想换拉篮，能上门吗？',
+    '杭州拱墅想换拉篮，能上门吗？',
+    '宁波想换拉篮，明天能上门吗？',
+    '杭州，想做整屋装修，可以上门吗？',
+    '杭州拉篮怎么预约？',
+    '杭州拉篮怎么预约？',
+    '杭州拉篮怎么预约？'
+  ].map((body,i)=>signal(String(i),body,i+1,{authorId:'p'+i,ipRegion:'杭州',
+    ...([{},{},{},{},{},{publishedAt:''},{sourceType:'search_summary'},{fitExcluded:true}][i])}));
+  const q=opportunities({businessScopes:[scope],works:[{...work,title:'杭州拉篮安装',keyword:'杭州 拉篮'}],signals:candidates},'store',now);
+  expect(q.ready.map(x=>x.id)).toEqual(['2','1','0']);
+  expect(q.ready[0].reason).toMatch(/拉篮.*杭州/);
+  expect(q.ready[1].reason).toMatch(/服务地点待核实/);
+  expect(q.review.map(x=>x.id).sort()).toEqual(['3','4','5','6','7']);
+  expect(q.review.find(x=>x.id==='3').reason).toMatch(/宁波.*杭州/);
+  expect(q.review.find(x=>x.id==='4').reason).toContain('整屋装修');
+});
+
+it('不同业务、归档产品和资料推断互相隔离，手动留空后按原排序，不再沿用推断',()=>{
+  const customer={id:'store',city:'杭州',pitch:'厨房翻新，不接整屋装修',hunt:'家装'};
+  const products=[{customerId:'else',name:'衣柜',status:'active'},{customerId:'store',name:'衣柜',status:'archived'},
+    {customerId:'store',name:'滑轨',status:'active'}];
+  const a={products,works:[work],signals:['我想换衣柜，明天能上门吗？','滑轨怎么买？','宁波想做厨房翻新，怎么预约？',
+    '整屋装修怎么预约？'].map((body,i)=>signal(String(i),body,i+1,{authorId:'person'+i}))};
+  const suggested=opportunities(a,'store',now,customer);
+  expect(suggested.ready.map(x=>x.id)).toEqual(['1','0']);
+  expect(suggested.ready[0].reason).toMatch(/滑轨.*推测/);
+  expect(suggested.review.map(x=>x.id).sort()).toEqual(['2','3']);
+  const saved={customerId:'store',areas:[],services:[],excluded:[]};
+  const unscoped=opportunities({...a,businessScopes:[saved]},'store',now,customer);
+  expect(unscoped.review).toHaveLength(0);
+  expect(unscoped.ready.map(x=>x.id)).toEqual(opportunities({works:[work],signals:a.signals},'store',now).ready.map(x=>x.id));
+});
+
+it('作者本人求助与评论接受同一范围核对，全国服务不误判外地客户',()=>{
+  const a={works:[{...work,title:'上海求推荐能改造橱柜的师傅'}],businessScopes:[{customerId:'store',services:['橱柜'],areas:['杭州'],excluded:[]}]};
+  expect(opportunities(a,'store',now).review[0]).toMatchObject({id:'post:cabinet',reason:expect.stringContaining('上海')});
+  a.businessScopes[0].areas=['全国'];
+  expect(opportunities(a,'store',now).ready[0].id).toBe('post:cabinet');
+});
+
+it('资料按整组识别不接项目，否定句和街道名称不作为异地或项目冲突',()=>{
+  const c={id:'store',city:'杭州',pitch:'只做拉篮安装，暂不接全屋拆除、整屋装修，99元起'};
+  const scope=inferBusinessScope(c);
+  expect(scope).toEqual({areas:['杭州'],services:['拉篮安装'],excluded:['全屋拆除','整屋装修']});
+  const q=opportunities({works:[work],businessScopes:[{...scope,customerId:c.id}],signals:[
+    signal('local','杭州中山路，不做整屋装修，想换拉篮，能上门吗？',2),
+    signal('other','我在宜昌市，想换拉篮，能上门吗？',3,{authorId:'else'})
+  ]},c.id,now,c);
+  expect(q.ready.map(r=>r.id)).toEqual(['local']);
+  expect(q.review[0].reason).toContain('宜昌');
+});
+
+it('已排除研究的讨论不再列为选题线索，本人的找客需求仍可核实',()=>{
+  const q=queue(signal('a','安装的时候要注意什么？',2,{researchUse:'exclude'}),
+    signal('b','清理滑轨要注意什么？',2),
+    signal('c','什么时候方便上门，如何预约？',2,{researchUse:'exclude'}));
+  expect(q.research.map(s=>s.id)).toEqual(['b']);
+  expect(q.ready.map(s=>s.id)).toEqual(['c']);
+});
+
+it('从完整介绍与销售资料分出地点、项目和排除项，先看同城明确项目，导入顺序不影响结果',()=>{
+  const customer={id:'store',city:'杭州',hunt:'厨房翻新',pitch:'只在杭州提供橱柜改造和拉篮更换服务',
+    salesMaterial:'只接杭州。只提供旧橱柜改造、拉篮更换。不接家电维修。'};
+  expect(inferBusinessScope(customer)).toEqual({areas:['杭州'],services:['橱柜改造','拉篮更换','旧橱柜改造','厨房翻新'],excluded:['家电维修']});
+  const rows=['我在北京朝阳，明天能上门维修空调吗？怎么收费？','杭州拱墅，橱柜拉篮可以单独换吗？',
+    '广州天河有上门安装电视的师傅吗？要多少钱？','长沙想找师傅明天上门安装马桶，怎么预约？',
+    '杭州老厨房换拉篮，有人做吗？','杭州西湖区橱柜铰链坏了，能单独换吗？','明天可以上门量房吗？'
+  ].map((text,i)=>signal('c'+i,text,0,{workId:'',authorId:'u'+i,sourceType:'manual_import',url:'https://www.xiaohongshu.com/explore/work111'+i}));
+  for(const signals of [rows,[...rows].reverse()]){
+    const q=opportunities({signals},customer.id,now,customer);
+    expect(q.ready.slice(0,2).map(s=>s.id).sort()).toEqual(['c1','c4']);
+    for(const s of q.ready.slice(0,2))expect(s.reason).toMatch(/项目.*拉篮.*杭州.*推测/);
+    expect(q.ready.slice(2).map(s=>s.id)).toEqual(['c5','c6']);
+    expect(q.ready[2].reason).toContain('具体项目待核实');
+    expect(q.ready[3].reason).toContain('项目和服务地点待核实');
+    expect(q.review.map(s=>s.id).sort()).toEqual(['c0','c2','c3']);
+  }
+});
+
+it('识别其他行业口语求助，不把经验交流、无项目的泛问或商家广告当作需求',()=>{
+  const customer={id:'store',pitch:'本店只在成都提供沙发清洗和地毯翻新服务'};
+  expect(inferBusinessScope(customer)).toEqual({areas:['成都'],services:['沙发清洗','地毯翻新'],excluded:[]});
+  const signals=['成都清洗沙发，有师傅接单吗？','旧沙发清洗，有人做吗？','旧沙发清洗，有人做过吗？',
+    '有人做吗？','私我报价，成都清洗沙发，有师傅接单吗？'
+  ].map((text,i)=>signal(String(i),text,1,{authorId:'u'+i}));
+  const q=opportunities({works:[work],signals},customer.id,now,customer);
+  expect(q.ready.map(s=>s.id)).toEqual(['0','1']);
+  expect(q.research.map(s=>s.id)).toEqual(['2','3']);
+});
+
+it('动作与项目必须相关，避免跨句拼出不承接的项目或给明确否定的项目加分',()=>{
+  const customerId='store';
+  const scope={customerId,areas:['杭州'],services:['拉篮更换'],excluded:['家电维修']};
+  const signals=['杭州厨房装修后没装家电，我想换拉篮，能上门吗？','我买过家电，需要维修滑轨，怎么预约？',
+    '我不换拉篮，可以上门量房吗？','杭州我想找人修家电，怎么预约？'
+  ].map((text,i)=>signal(String(i),text,1,{authorId:'u'+i}));
+  const q=opportunities({works:[work],businessScopes:[scope],signals},customerId,now);
+  expect(q.review.map(s=>s.id)).toEqual(['3']);
+  expect(q.review[0].reason).toContain('不承接项目');
+  expect(q.ready[0].reason).toContain('拉篮');
+  expect(q.ready.find(s=>s.id==='2').reason).not.toContain('拉篮');
 });

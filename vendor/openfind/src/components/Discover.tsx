@@ -1,3 +1,4 @@
+import {SearchSource,sourceIssue} from './SearchSource';
 import { LibraryTools, emptyLibraryFilter, libraryMatches } from './LibraryTools';
 import { collectionTopics } from '../../shared/collection-groups';
 import { MediaImage, MediaGallery } from './Media';
@@ -60,6 +61,7 @@ export function Discover() {
       : data.settings.platform || 'xiaohongshu',
   );
   const {keyword,setKeyword,suggestions}=useBusinessSearch(data.jobs,platform,data.settings.mode,params.has('job')?initialJob?.keyword || '':'');
+  const issue=sourceIssue(data,platform);
   const [limit, setLimit] = useState(20),
     [sort, setSort] = useState<SearchInput['sort']>(initialJob?.query?.sort || 'latest'),
     [noteType, setNoteType] = useState<SearchInput['noteType']>(
@@ -148,6 +150,7 @@ export function Discover() {
     finally { setDetailBusy(''); }
   }
   async function start(overrides: Partial<SearchInput> = {}) {
+    if (issue) return;
     setBusy(true);
     try {
       const input = {
@@ -170,7 +173,6 @@ export function Discover() {
       setFilter('all');
       setView('cards');
       await refresh();
-      notify('搜索任务已开始');
     } catch (e) {
       notify((e as Error).message, true);
     } finally {
@@ -296,7 +298,7 @@ export function Discover() {
             onChange={(e) => setPrompt(e.target.value)}
             maxLength={2000}
           />
-          <button className="btn primary" disabled={!prompt.trim() || planning || running}>
+          <button className="btn primary" disabled={!!issue || !prompt.trim() || planning || running}>
             {planning ? (
               <Busy text="理解中" />
             ) : (
@@ -352,6 +354,7 @@ export function Discover() {
             <h2>搜索作品</h2>
             {embedded && searchActions}
           </div>
+          <SearchSource key={platform} platform={platform} issue={issue}/>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -545,7 +548,7 @@ export function Discover() {
               <button
                 type="submit"
                 className="btn primary"
-                disabled={busy || running || !keyword.trim()}
+                disabled={!!issue || busy || running || !keyword.trim()}
               >
                 {busy ? (
                   <Busy />
@@ -831,13 +834,13 @@ export function Discover() {
                 </>
               ) : (
                 <Empty
-                  title={job?.status === 'running' ? '正在发现好内容' : !job && scope==='job' ? '先按当前业务的关键词搜索' : job?.status==='failed' ? '搜索未完成' : '没有符合条件的作品'}
+                  title={job?.status === 'running' ? '正在发现好内容' : issue && !job && scope==='job' ? '等待连接数据源' : !job && scope==='job' ? '先按当前业务的关键词搜索' : job?.status==='failed' ? '搜索未完成' : '没有符合条件的作品'}
                   sub={
                     job?.status === 'running'
                       ? '结果会随着采集自动出现在这里。'
-                      : job?.status==='failed' ? (job.error || '请检查平台连接后重试。') : !job && scope==='job' ? '可以编辑上方建议词，先查看少量相关作品。' : '调整关键词、搜索范围或筛选条件后再试试。'
+                      : job?.status==='failed' ? (job.error || '请检查平台连接后重试。') : issue && !job && scope==='job' ? '可先编辑关键词，配置后再开始搜索。' : !job && scope==='job' ? '可以编辑上方建议词，先查看少量相关作品。' : '调整关键词、搜索范围或筛选条件后再试试。'
                   }
-                  action={
+                  action={job?.status!=='failed' && Boolean(query || topic || filter!=='all' || JSON.stringify(libraryFilter)!==JSON.stringify(emptyLibraryFilter)) &&
                     <button
                       className="btn"
                       onClick={() => {

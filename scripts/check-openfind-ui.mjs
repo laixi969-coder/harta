@@ -59,6 +59,11 @@ try {
   await generate.waitFor({state:'visible'});
   assert.equal(await generate.locator('[name=referenceWorkIds]').isChecked(),true);
   let generationBody;
+  // The simulated provider is configured. Its response is controlled below.
+  await page.route('**/api/me',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),modelReady:true}});
+  },{times:1});
   await page.route('**/api/today',async route=>{generationBody=route.request().postDataJSON();await route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'验收：已收到创作请求，未调用模型'})});});
   await generate.locator('[type=submit]').click();
   await generate.locator('.cm-error').filter({hasText:'未调用模型'}).waitFor();

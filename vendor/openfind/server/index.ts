@@ -1,3 +1,4 @@
+import { collectionSources } from './collection-sources.ts';
 import dataAcceptanceRouter from './data-acceptance.ts';
 import { saveCollectedNote } from './collected-note.ts';
 import libraryRouter, { decorateNote } from './library.ts';
@@ -430,6 +431,7 @@ app.get('/api/request-budget', (_req, res) => res.json(budgetStatus()));
 app.put('/api/request-budget', (req, res) => res.json(saveBudget(req.body)));
 app.get('/api/health', (_req, res) => res.json({ ok: true, name: 'harta' }));
 app.get('/api/state', (_req, res) => {
+  const sources=collectionSources();
   const comments = all<Comment>('comments');
   const notes = all<Note>('notes').map(decorateNote);
   res.json({
@@ -448,6 +450,9 @@ app.get('/api/state', (_req, res) => {
     jobs: all<Job>('jobs'),
     workflows: all<AcquisitionWorkflow>('workflows'),
     settings: settings(),
+    sources: sources.douyin.provider==='browser'
+      ? {...sources,douyin:{...sources.douyin,loginRequired:!configGet('browserAccount:douyin')}}
+      : sources,
   });
 });
 async function readLinkedWork(url:string, signal:AbortSignal):Promise<Note> {

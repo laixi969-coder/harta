@@ -1,5 +1,5 @@
-import { isRealEvidence, isResearchComment } from './evidence-kind.js';
-import { contactIdentity } from './contact-boundaries.js';
+import { isRealEvidence } from './evidence-kind.js';
+import { contactIdentity, verifiedLeadSignal } from './contact-boundaries.js';
 
 export function publicationPrecedes(publishedAt, interactionAt) {
   return Date.parse(publishedAt) <= Date.parse(interactionAt);
@@ -13,6 +13,8 @@ export function publicationAttributionCounts(publicationId, customerId, leads=[]
   const people=new Map(realLeads.map(l=>[l.id,contactIdentity(l)]));
   const valid=at=>publishedAt===undefined || publicationPrecedes(publishedAt,at);
   const messages=realLeads.flatMap(l=>(l.messages||[]).filter(m=>isRealEvidence(m)&&m.direction==='inbound'&&m.publicationId===publicationId&&valid(m.receivedAt)).map(()=>people.get(l.id)));
-  const comments=signals.filter(s=>s.customerId===customerId && s.status==='confirmed' && people.has(s.leadId) && isResearchComment(s,works) && s.publicationAttribution?.publicationId===publicationId && valid(commentTime(s)));
+  const workIds=works && new Set(works.filter(w=>w.customerId===customerId&&isRealEvidence(w)).map(w=>w.id));
+  const comments=signals.filter(s=>s.customerId===customerId && people.has(s.leadId) && s.sourceType!=='request_post' &&
+    verifiedLeadSignal(s,workIds) && s.publicationAttribution?.publicationId===publicationId && valid(commentTime(s)));
   return {messages:messages.length,contacts:new Set(messages).size,comments:comments.length,commentContacts:new Set(comments.map(s=>people.get(s.leadId))).size};
 }

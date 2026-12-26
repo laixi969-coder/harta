@@ -53,6 +53,7 @@ export function installAcquisitionShell(ctx) {
     if(event.origin !== location.origin || event.source !== frame?.contentWindow || event.data?.customerId !== frame.dataset.customer) return;
     if(event.data.type === 'harta-acquisition-ready') {frame.dataset.ready='1';frame.parentElement?.querySelector('.cm-acquisition-loading')?.remove();frame.contentWindow.postMessage({type:'harta-acquisition-navigate',page,params:routeParams,customerId:frame.dataset.customer},location.origin);deliverProduction(frame);}
     if(event.data.type === 'harta-acquisition-native' && event.data.view === 'conversations') ctx.nav('conversations');
+    if(event.data.type === 'harta-acquisition-native' && event.data.view === 'import' && frame.getClientRects().length && canLeaveAcquisition()) ctx.openLegacy(frame.dataset.customer,'import');
     if(event.data.type === 'harta-acquisition-dirty') dirty = Boolean(event.data.dirty);
     if(event.data.type === 'harta-acquisition-page' && isAcquisitionPage(event.data.page)) {
       page = event.data.page; routeParams = event.data.params || {};

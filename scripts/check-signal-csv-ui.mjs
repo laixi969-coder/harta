@@ -25,5 +25,50 @@ try {
  if(!(await details.evaluate(el=>el.open)))await details.locator(':scope > summary').click();form=page.locator('[data-acq-form=signal-csv-preview]');await form.locator('[name=source]').fill('再次导入评论');await form.locator('[name=csv]').fill(csv);await form.getByRole('button',{name:'预览需求'}).click();preview=page.locator('[aria-label="需求 CSV 预览"]');await preview.locator('[name=confirmed]').check();const duplicate=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/import'));await preview.getByRole('button',{name:'确认导入需求'}).click();assert.equal((await duplicate).status(),200);data=readWorkspace(email).acquisition;assert.equal(data.signals.length,3);assert.equal(data.tasks.at(-1).coverage.duplicate,3);assert.equal(data.leads.length,0);
  const clusterRequest=page.waitForResponse(r=>r.url().endsWith('/api/pain-clusters'));await page.locator('[data-acq-action=pains-run]').click();assert.equal((await clusterRequest).status(),200);let evidence=readWorkspace(email).customers[0].painClusters;assert.equal(evidence.total,2);assert.ok(evidence.clusters.length>0);const calibration=await context.request.post(origin+'/api/hunt-calibration',{data:{customerId:'c1'}});assert.equal(calibration.status(),200);assert.ok(readWorkspace(email).customers[0].huntCalibration.evidence);const rejected=page.locator('article.acq-signal').filter({hasText:'厨房报价多少？'});await rejected.locator('summary').filter({hasText:'核实或排除'}).click();await rejected.locator('[name=note]').fill('不是可服务的需求');const exclusion=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/review'));await rejected.getByRole('button',{name:'排除此需求'}).click();assert.equal((await exclusion).status(),200);evidence=readWorkspace(email).customers[0].painClusters;assert.match(evidence.staleReason,/重新归集/);assert.match(readWorkspace(email).customers[0].huntCalibration.staleReason,/重新校准/);await page.getByText(/旧结果仅作历史查看，不再进入选题池/).waitFor();
  const card=page.locator('article.acq-signal').filter({hasText:'想做厨房，怎么收费？'});await card.locator('summary').filter({hasText:'核实或排除'}).click();await card.locator('summary').filter({hasText:'提炼为内容选题'}).click();const topicForm=card.locator('[data-acq-form=signal-topic]');await topicForm.locator('[name=topic]').fill('厨房翻新报价要看哪些项目');await topicForm.locator('[name=confirmed]').check();const topicSaved=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/demand-topic'));await topicForm.getByRole('button',{name:'保存到需求选题'}).click();assert.equal((await topicSaved).status(),200);let topicSpace=readWorkspace(email);assert.equal(topicSpace.acquisition.leads.length,0);assert.equal(topicSpace.customers[0].demandTopics[0].title,'厨房翻新报价要看哪些项目');assert.ok(!JSON.stringify(topicSpace.customers[0].demandTopics).includes('访客甲'));await card.locator('[name=note]').fill('已核对原文与服务范围');const review=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/review'));await card.getByRole('button',{name:'确认值得跟进'}).click();assert.equal((await review).status(),200);data=readWorkspace(email).acquisition;assert.equal(data.leads.length,1);assert.equal(data.leads[0].authorId,'00123');await page.locator('[data-nav=content-home]').click();await page.locator('[data-content-tab=ideas]').click();await page.locator('#cm-content-home').getByText(/旧归集已暂停进入选题池/).waitFor();assert.equal(await page.locator('#cm-content-home [data-cm=topic-status]').count(),0,'旧选题缓存未清除');const poolRequest=page.waitForResponse(r=>r.url().endsWith('/api/topic-pool'));await page.getByRole('button',{name:'查看 / 更新需求选题'}).click();const poolResult=await poolRequest;assert.equal(poolResult.status(),200);assert.equal((await poolResult.json()).pool.sources.痛点,0);const candidate=page.locator('#cm-content-home article.cm-row').filter({hasText:'厨房翻新报价要看哪些项目'});await candidate.waitFor();const adopted=page.waitForResponse(r=>r.url().endsWith('/api/topic-decide'));await candidate.getByRole('button',{name:'采用并创作'}).click();assert.equal((await adopted).status(),200);topicSpace=readWorkspace(email);assert.match(topicSpace.customers[0].growthDirection,/厨房翻新报价要看哪些项目/);assert.doesNotMatch(topicSpace.customers[0].growthDirection,/访客甲|00123/);await page.locator('#cm-content-scope').getByText(/旧归集已暂停进入选题池/).waitFor({state:'attached'});assert.deepEqual(errors,[]);
- console.log('PASS: CSV invalid-row preview, real evidence import, deduplication, author reply exclusion, stale pain and business calibration evidence and anonymous topic adoption and manual lead confirmation');
+ // The archive review form and the CSV import form have independent submit handlers.
+ const at=new Date(Date.now()-60000).toISOString();
+ const work={id:'xhs:post123',nativeId:'post123',platform:'xiaohongshu',source:'live',
+   url:'https://www.xiaohongshu.com/explore/post123',title:'厨房报价',authorId:'publisher',type:'image',publishedAt:at};
+ const comment={id:'xhs:raw123',source:'live',noteId:work.id,authorId:'buyer',author:'访客',
+   body:'杭州，我也想换滑轨，周末能上门吗？',createdAt:at};
+ const remote={...comment,id:'xhs:raw124',authorId:'remote',body:'宁波想换滑轨，明天能上门吗？'};
+ assert.equal((await context.request.post(origin+'/api/acquisition/openfind-import',{data:{
+   customerId:'c1',source:'评论研究用途',kind:'snapshot',data:{notes:[work],comments:[remote,comment]}
+ }})).status(),200);
+ await page.reload();
+ await page.locator('#cm-workbench h1').waitFor();
+ await page.locator('[data-nav=prospecting]').click();
+ const queue=page.locator('#cm-opportunities');
+ await queue.locator('summary').filter({hasText:'承接范围'}).first().click();
+ const scope=queue.locator('[data-cm-form=business-scope]');
+ await scope.locator('[name=areas]').fill('杭州');
+ await scope.locator('[name=services]').fill('换滑轨');
+ const scopeSaved=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/commerce'));
+ await scope.getByRole('button',{name:'保存承接范围'}).click();
+ assert.equal((await scopeSaved).status(),200);
+ await queue.locator('[data-candidate]').filter({hasText:comment.body}).getByText(/项目「换滑轨」.*地区「杭州」/).waitFor();
+ assert.equal(await queue.locator('[data-candidate]').filter({hasText:remote.body}).count(),0);
+ await queue.locator('[data-cm=hub-tab][data-id=review]').click();
+ await queue.locator('[data-candidate]').filter({hasText:remote.body}).getByText(/宁波.*服务地区.*杭州/).waitFor();
+ await page.locator('#cm-opportunities [data-acq-page=discover]').click();
+ await page.locator('.cm-acquisition-more > summary').click();
+ await page.locator('#cm-openfind [data-cm=go-prospecting-archive]').click();
+ await page.locator('#cm-tab-needs').click();
+ const archive=page.locator('#cm-prospecting article.cm-comment').filter({hasText:comment.body});
+ await archive.locator('summary').filter({hasText:'核实或排除'}).click();
+ const archiveForm=archive.locator('[data-cm-form=review]');
+ await archiveForm.locator('[name=note]').fill('已核实，只做客户跟进');
+ await archiveForm.locator('[name=researchUse]').selectOption('exclude');
+ await archiveForm.locator('[name=action]').selectOption('confirm');
+ const submitted=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/review'));
+ await archiveForm.getByRole('button',{name:'保存核实结果'}).click();
+ assert.equal((await submitted).status(),200);
+ const saved=readWorkspace(email).acquisition.signals.find(s=>s.authorId==='buyer');
+ assert.equal(saved.status,'confirmed');
+ assert.ok(saved.leadId);
+ assert.equal(saved.researchUse,'exclude');
+ await archive.getByText('已保存',{exact:true}).waitFor();
+ assert.equal(await archive.locator('[data-cm-form=demand-topic]').count(),0);
+ assert.deepEqual(errors,[]);
+ console.log('PASS: CSV preview, deduplication, author filtering, topic adoption and independent research use on archived comments');
 } finally {await browser?.close();if(proc.exitCode===null&&proc.signalCode===null){proc.kill();await once(proc,'exit').catch(()=>{});}process.chdir(original);fs.rmSync(dir,{recursive:true,force:true});}

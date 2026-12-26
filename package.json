@@ -32,6 +32,7 @@
     "test:creative-ui": "node scripts/check-creative-lab-ui.mjs",
     "test:production-ui": "node scripts/check-production-e2e.mjs",
     "test:production-assets-ui": "node scripts/check-production-assets-ui.mjs",
+    "test:acquisition-upgrade-ui": "node scripts/check-acquisition-upgrade-ui.mjs",
     "test:customer-paths": "node scripts/check-customer-paths.mjs",
     "test:acquisition-ui": "node scripts/check-acquisition-ui.mjs",
     "test:reply-state-ui": "node scripts/check-reply-state-ui.mjs",

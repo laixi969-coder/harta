@@ -70,6 +70,7 @@ import {
   addCustomProvider,
   addModel,
   publicLlm,
+  llmReady,
   readLlm,
   removeProvider,
   reorderProviders,
@@ -396,7 +397,8 @@ async function handleApi(req, res, url, origin) {
       if (!customer) return json(res, 404, { error: '找不到当前业务' });
       if (match[2] === '/harta/context') {
         const space=readWorkspace(user.email);
-        return json(res,200,{customerId,name:customer.name,profile:{identity:String(customer.name||'').slice(0,2000),offering:String(customer.pitch||'').slice(0,2000),regions:String(customer.city||'').slice(0,2000),priceRange:'',value:'',proof:''},upstream:'8532f51ec89fefedb5a9eee53703097629f931ae',suggestedKeywords:businessSearchTerms(customer,space.acquisition),pitch:customer.pitch||''});
+        const scope=space.acquisition?.businessScopes?.find(row=>row.customerId===customerId);
+        return json(res,200,{customerId,name:customer.name,scopeRevision:scope?.revision||0,profile:{identity:String(customer.name||'').slice(0,2000),offering:String(customer.pitch||'').slice(0,2000),regions:scope ? scope.areas.join('、') : String(customer.city||'').slice(0,2000),priceRange:'',value:'',proof:''},upstream:'8532f51ec89fefedb5a9eee53703097629f931ae',suggestedKeywords:businessSearchTerms(customer,space.acquisition),pitch:customer.pitch||''});
       }
       if (match[2] === '/harta/standards-review') return json(res,200,reviewStudioText(user.email,customerId,await readBody(req)));
       if (match[2] === '/harta/batch-review') return json(res,200,batchReviewAction(user.email,customerId,await readBody(req,8192)));
@@ -473,7 +475,7 @@ async function handleApi(req, res, url, origin) {
     const user = currentUser(req);
     if (!user) return json(res, 401, { error: "请先登录" });
     const admin = isAdmin(user);
-    return json(res, 200, { ...user, isAdmin: admin, canViewOperations: admin, creativePilot:creativePilot(user.email) });
+    return json(res, 200, { ...user, isAdmin: admin, canViewOperations: admin, modelReady:llmReady(), creativePilot:creativePilot(user.email) });
   }
   if (req.method === 'POST' && url.pathname === '/api/costs/statement') {
     const user=requireUser(req,res);

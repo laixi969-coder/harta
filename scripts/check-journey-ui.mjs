@@ -46,6 +46,11 @@ try {
   assert.equal(await page.locator('#cm-content-scope [name=goal]').inputValue(),'leads');
   assert.equal(await page.locator('#cm-content-scope [type=submit]').isEnabled(),true);
   // Exercise failure recovery without sending paid generation requests.
+  // The simulated provider is configured. Its response is controlled below.
+  await page.route('**/api/me',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),modelReady:true}});
+  },{times:1});
   await page.route('**/api/today',route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'验收：模型尚未配置，请联系管理员'})}));
   await page.locator('#cm-content-scope [name=goal]').selectOption('sales');
   await page.locator('#cm-content-scope [type=submit]').click();

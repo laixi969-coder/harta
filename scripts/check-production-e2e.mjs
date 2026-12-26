@@ -1140,6 +1140,11 @@ try {
     await creation.locator('[name=creationFormat]').selectOption('image');
     const workspaceResponse = await (await fetch(origin + '/api/workspace', { headers: { cookie } })).json();
     let requestPayload;
+    // The simulated provider is configured. Its response is controlled below.
+    await page.route('**/api/me',async route=>{
+      const response=await route.fetch();
+      await route.fulfill({response,json:{...await response.json(),modelReady:true}});
+    },{times:1});
     await page.route('**/api/today', async (route) => { requestPayload = route.request().postDataJSON(); await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(workspaceResponse) }); });
     await creation.locator('button[type=submit]').click();
     await page.waitForFunction(() => document.querySelector('[data-cm-form=generate]')?.dataset.busy !== 'true');

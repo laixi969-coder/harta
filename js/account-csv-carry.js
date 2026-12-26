@@ -1,4 +1,5 @@
 import { isRealEvidence } from './evidence-kind.js';
+import { beforePublication } from './outcome-context.js';
 
 // Find only the newest snapshot for this exact publication, account and window.
 export function priorPublicationOutcome(customer,pub,start,end) {
@@ -10,7 +11,7 @@ export function priorPublicationOutcome(customer,pub,start,end) {
     if(!isRealEvidence(pack))return null;
     rows=pack?.outcomes?.[`${pub.platform}|${pub.index}`]||[];
   }
-  return rows.find(r=>isRealEvidence(r) && r.publicationId===pub.id && (r.accountId||'')===(pub.accountId||'') && r.start===start && r.end===end && (pub.origin==='manual_external'?(r.publicationVersion||1)===(pub.metadataVersion||1):(r.revision||'')===(pub.revision||'')))||null;
+  return rows.find(r=>isRealEvidence(r) && r.publicationId===pub.id && (r.accountId||'')===(pub.accountId||'') && r.start===start && r.end===end && !beforePublication(r) && (pub.origin==='manual_external'?(r.publicationVersion||1)===(pub.metadataVersion||1):(r.revision||'')===(pub.revision||'')))||null;
 }
 export function carriedCsvMetrics(previous, incoming) {
   return Object.fromEntries(Object.entries(previous?.metrics||{}).filter(([key,value])=>value!=null && !Object.hasOwn(incoming,key)));

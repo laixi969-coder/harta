@@ -1779,7 +1779,7 @@ function bind() {
       const entry = attributionEntries(currentPack()).find((entry) => entry.key === post.dataset.publishPost);
       if (!entry) return;
       post.disabled = true;
-      if (await updateContentState(entry.contentKeys, "published")) { toast("已记录整条内容发布"); renderToday(); }
+      if (await updateContentState(entry.contentKeys, "published")) { toast("已标记发布，登记链接后可关联咨询"); renderToday(); }
       else post.disabled = false;
       return;
     }
@@ -2056,6 +2056,8 @@ async function boot() {
   }
   if (!me.ok) throw new Error(me.status===429?'请求过于频繁，请稍候再试。':'无法验证登录状态，请检查连接后重试。');
   const user = await me.json();
+  state.modelReady=user.modelReady;
+  state.admin=user.isAdmin;
   document.documentElement.dataset.creativePilot=user.creativePilot?'on':'off';
   if (user.canViewOperations && location.hash === "#operations") { location.replace("/admin"); return; }
   const who = document.getElementById("who");
@@ -2882,6 +2884,14 @@ installAcquisitionUI({ writeSavedTopic, getBusiness:()=>state.openedId || state.
 } });
 installCommerceUI({getWorkspace:()=>state.workspace,setWorkspace:value=>{state.workspace=value;},render:renderToday,toast,nav,watchJob,
   getContentCustomer:usingCustomer,
+  modelReady:()=>state.modelReady, isAdmin:()=>state.admin,
+  checkModel:async()=>{
+    const response=await fetch('/api/me',{cache:'no-store'});
+    if(!response.ok)throw new Error('无法检查模型，请确认登录状态后重试');
+    state.modelReady=(await response.json()).modelReady;
+    return state.modelReady;
+  },
+  openPublication,
   getBusiness:()=>state.openedId || state.workspace.usingId,
   setBusiness:id=>{state.openedId=id;state.packId='';},
   openContent:async(id,packId='')=>{const opened=await useCustomer(id,packId,!state.workspace.customers.find(c=>c.id===id)?.packs?.some(p=>p.id===packId));if(opened)document.querySelector('[data-workspace-view=content]')?.click();return opened;},

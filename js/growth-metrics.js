@@ -1,3 +1,4 @@
+import {beforePublication} from './outcome-context.js';
 export const GROWTH_GOALS = {
   reach: { label: '目标流量', metric: 'views', strategy: '选择目标人群正在关心的具体问题；标题和开头给出继续看的理由，正文兑现信息价值。不强塞咨询。' },
   reach_leads: { label: '流量与有效线索', metric: 'qualifiedLeads', metrics:['views','qualifiedLeads'], strategy: '同时考虑目标人群愿意观看和能够产生真实咨询：围绕具体问题提供有用内容，标题和开头兑现正文价值；用有依据的服务范围与自然的咨询承接帮助适合的人继续沟通。两项结果分别观察，不承诺爆款或线索数量。' },
@@ -23,7 +24,7 @@ export function conversionCheck(goal, metrics={}) {
 // Only the next experiment is adopted. A count never establishes motivation.
 export function problemLearning(row) {
   if(!row?.publicationId||!row.accountId||!row.platform||!row.revision||!row.start||!row.end||!row.source||
-      !['paid','natural'].includes(row.trafficSource))return '';
+      !['paid','natural'].includes(row.trafficSource)||beforePublication(row))return '';
   const m=row.metrics||{};
   const check=conversionCheck(row.goal,m);
   if(check)return check;

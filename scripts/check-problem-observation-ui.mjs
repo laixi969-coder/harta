@@ -63,11 +63,14 @@ try{
  await submit(panel.getByRole('button',{name:'帮我找值得讲的问题'}),'problem-observation/discover');
  const problemCard=panel.locator('[data-observed-problem]').filter({hasText:question});
  const guide=problemCard.locator('form').filter({has:page.locator('[name=operation][value=guide]')});
+ assert.equal(await guide.locator('[name=guideQuestion]').inputValue(),question);
+ await guide.locator('[name=guideQuestion]').fill('厨房报价低，后面会不会一直加钱？');
  await guide.locator('[name=confirmed]').check();await submit(guide.getByRole('button',{name:'只做核对指南'}),'problem-observation');
  const guideId=await collectAndGenerate(problemCard.locator('[data-cm=observe-collect]'),'报价里哪些要另算');
  const customer=async()=>(await workspace()).customers.find(c=>c.id==='c2');
  const fields=async id=>(await customer()).drops.find(p=>p.id===id).productionDrafts['小红书|0'].fields;
  assert.match((await fields(guideId)).script,/什么情况要另收费/);
+ assert.match((await fields(guideId)).script,/^厨房报价低，后面会不会一直加钱？/);
  assert.doesNotMatch((await fields(guideId)).script,/零增项|本店|样张|免费|私信/);
  await addNote('answer','厨房翻新的逐项报价样张列明项目、计价单位和另收费条件。','可公开的空白样张');
  await submit(panel.getByRole('button',{name:'帮我找值得讲的问题'}),'problem-observation/discover');
@@ -106,6 +109,16 @@ try{
  const learned=(await customer()).creatorMemories[0];
  assert.match(learned.text,/已有预约/);assert.match(learned.source,/自然流量.*实际到店人数（去重） 0/);
  await problemCard.getByText('已采用为待验证假设',{exact:true}).waitFor();
+ const approvalPanel=problemCard.locator('[data-cm-detail*=":problem-review:"]');
+ for(const learning of [null,'下次核对读者最想看哪一项']){
+   if(!await approvalPanel.evaluate(el=>el.open))await approvalPanel.locator('summary').first().click();
+   if(learning)await confirm.locator('[name=learning]').fill(learning);
+   await confirm.locator('[name=confirmed]').check();
+   await submit(confirm.getByRole('button',{name:'保存核对，准备创作'}),'problem-observation');
+   assert.equal((await customer()).topicBoard.find(t=>t.packId===proofId).sourceCurrent,true);
+   await problemCard.getByText('已采用为待验证假设',{exact:true}).waitFor();
+ }
+ if(await approvalPanel.evaluate(el=>el.open))await approvalPanel.locator('summary').first().click();
  await page.locator('#toast').waitFor({state:'hidden'});
  for(const width of [390,1280]){
    await page.setViewportSize({width,height:950});

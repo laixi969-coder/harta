@@ -179,6 +179,7 @@ export interface Account {
   createdAt: string;
 }
 export interface Snapshot {
+  sources?: Record<Platform, {provider:string; status:string; loginRequired?:boolean}>;
   workflows: AcquisitionWorkflow[];
   connections?: PlatformConnection[];
   accounts: Account[];
