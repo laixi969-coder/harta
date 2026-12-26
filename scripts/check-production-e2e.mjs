@@ -475,7 +475,7 @@ try {
     await page.locator('[data-nav=conversations]').click();
     await page.locator('#cm-conversations aside').getByRole('button', { name: /直播访客/ }).click();
     await page.locator('#cm-conversations summary').filter({ hasText: '提炼为内容选题' }).first().click();
-    const demand = page.locator('[data-cm-form=demand-topic]');
+    const demand = page.locator('#cm-conversations [data-cm-form=demand-topic]');
     await demand.locator('[name=topic]').fill('厨房预约前要准备哪些信息');
     await demand.locator('[name=confirmed]').check();
     await demand.getByRole('button', { name: '保存到需求选题' }).click();

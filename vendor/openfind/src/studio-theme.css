@@ -33,20 +33,18 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 
 :is(.gallery-thumbs button,.gallery-open>span){border-radius:var(--r-xs)}
 .gallery-open>span{background:color-mix(in srgb,var(--ink-1) 82%,transparent);color:var(--bg)}
 
-/* Signature Klein Blue page heading + fixed high-contrast platform pill */
-.page-heading{padding:16px 20px;background:var(--construction-blue);color:var(--on-blue);border:1px solid var(--construction-blue);border-radius:var(--r)}
+/* Keep headings quiet so the active step is the strongest control. */
+.page-heading{padding:0 0 16px;color:var(--ink-1);border-bottom:1px solid var(--border)}
 .page-heading :is(h1,p){color:inherit}
-.page-heading .btn{background:var(--bg);color:var(--ink-1);border-color:var(--bg)}
-.page-heading .btn:hover{background:var(--panel-2);border-color:var(--panel-2)}
-.page-heading .platform-status{background:var(--bg);color:var(--ink-1);border:1px solid var(--bg);border-radius:var(--r);padding:4px 10px}
+.page-heading .platform-status{background:var(--bg);color:var(--ink-1);border:1px solid var(--border);border-radius:var(--r);padding:4px 10px}
 .page-heading .platform-status .source-tag{background:var(--zone);color:var(--ink-2);border:1px solid var(--border)}
 
-.results-heading{background:var(--film);color:var(--on-ink);border-radius:var(--r) var(--r) 0 0}
-.results-heading :is(h2,span){color:inherit}
-.results-heading .btn{background:var(--bg);color:var(--ink-1);border-color:var(--bg)}
-.results-heading .btn:hover{background:var(--panel-2)}
+.results-heading{background:var(--bg);color:var(--ink-1);flex-wrap:wrap}
+.results-heading h2{overflow-wrap:anywhere}
+.results-heading h2>span{white-space:nowrap}
+.results-heading .results-export>.icon-btn{display:inline-flex;align-items:center;justify-content:center}
 
-/* Accessible vermilion platform chip */
+/* Accessible platform chip */
 .xhs-icon{background:var(--accent);color:var(--on-accent)}
 :is(.xhs-icon,.platform-status .xhs-icon,.platform-choice .xhs-icon){width:auto;min-width:44px;height:26px;padding:3px 8px;border-radius:var(--r-xs);line-height:1.2;white-space:nowrap;font-weight:500}
 
@@ -165,6 +163,76 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-block: 12px;
+  margin-block: 8px;
+  padding: 12px 16px;
+  border-radius: var(--r-sm);
+  background: var(--zone);
+  color: var(--ink-2);
   font-size: 14px;
+}
+.source-recovery>span{margin-right:auto}
+
+/* Keep the query and its platform together across the full host width. */
+.embedded .discover-layout{grid-template-columns:minmax(0,1fr);gap:16px}
+.discover-layout .search-panel{position:static;padding:20px 24px 12px}
+.discover-layout .section-title{margin-bottom:12px}
+.discover-layout .section-title h2,.discover-layout .results-heading h2{font-size:17px}
+.discovery-query{display:grid;grid-template-columns:minmax(0,1fr) minmax(188px,23%) auto;gap:12px;align-items:end}
+.discovery-query>div{min-width:0}
+.discovery-query .field-label{font-size:13px;margin-block:0 6px}
+.discovery-query :is(#keyword,#search-platform,.btn,.stop-btn){font-size:14px;min-height:44px}
+.discovery-query .btn{min-width:124px}
+.discovery-query .btn:disabled{opacity:1;color:var(--ink-3);background:var(--panel-2);border-color:var(--panel-2)}
+.discovery-query .stop-btn{width:44px}
+.search-mode{color:var(--ink-3);font-size:13px}
+.discovery-tools .business-keywords{margin-top:10px;gap:8px}
+.discovery-tools .suggestion-label{flex-basis:auto}
+.discovery-tools .business-keywords button{min-height:36px;font-size:13px}
+.discovery-tools [aria-pressed=true]{color:var(--accent-ink);background:var(--accent-soft);border-color:var(--control-border)}
+.discovery-tools{display:flex;flex-wrap:wrap;gap:0 20px;align-items:center;margin-top:6px}
+.discovery-tools>.business-keywords{margin:0 auto 0 0}
+.discovery-tools>details[open]{width:100%}
+.discovery-tools .prompt-examples{gap:8px;margin-bottom:16px}
+.discovery-tools .prompt-examples button{min-height:40px;padding:8px 12px}
+.discovery-tools .field-label{justify-content:flex-start}
+.search-advanced>summary>span{margin-left:10px;color:var(--ink-3)}
+.discover-layout .agent-options{margin:0}
+.discover-layout :is(.agent-options,.search-advanced,.results-panel)>summary{display:list-item;cursor:pointer;line-height:1.6;min-height:44px;padding:11px 0;color:var(--ink-2);font-size:13px}
+.discover-layout details.results-panel>summary{padding-inline:4px}
+.discover-layout .results-toolbar .filter-tabs{flex-wrap:wrap;gap:4px}
+.discover-layout .task-status{color:var(--ink-2)}
+.discover-layout .task-status.failure{color:var(--down)}
+.library-filters,.library-view{display:grid;align-items:center;gap:12px;padding:0 20px 12px}
+.library-filters{grid-template-columns:repeat(2,minmax(0,1fr)) auto}
+.library-filters>label{display:flex;align-items:center;gap:8px;white-space:nowrap;margin:0;font-size:13px;color:var(--ink-2)}
+.library-filters>details{padding:0 12px;font-size:13px;box-shadow:none}
+.library-filters summary{cursor:pointer;min-height:40px;align-content:center}
+.library-filters>details[open]{grid-column:1/-1;padding-bottom:12px}
+.library-filters>details[open] .field-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px}
+.library-filters>details[open] :is(label,select,input){min-width:0}
+.library-view{grid-template-columns:auto minmax(0,1fr)}
+.library-view :is(.results-toolbar,.result-filters){padding:0;min-width:0}
+.discover-layout .sort-note{margin-block:0 8px}
+@media(max-width:900px){
+  .library-view{grid-template-columns:minmax(0,1fr)}
+  .library-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .library-filters>details{grid-column:1/-1}
+}
+@media(max-width:760px){
+  .library-filters,.library-view{padding-inline:12px}
+  .library-filters{grid-template-columns:minmax(0,1fr)}
+  .discover-layout .search-panel{padding:16px 16px 8px}
+  .discovery-query{grid-template-columns:minmax(0,1fr) auto}
+  .discovery-query>div:first-child{grid-column:1/-1}
+  .discovery-query :is(#keyword,#search-platform){font-size:16px}
+  .discovery-query .btn{min-width:100px}
+  .search-advanced>summary>span{margin-left:4px}
+  .source-recovery:not(:empty){padding:12px}
+  .source-recovery>span{flex-basis:100%}
+  .source-recovery>.btn{flex:1 1 auto;min-height:44px;padding:8px}
+  .discovery-tools .business-keywords button{min-height:44px}
+}
+@media(max-width:430px){
+  .discovery-query{grid-template-columns:minmax(0,1fr)}
+  .discovery-query .search-actions{width:100%}
 }

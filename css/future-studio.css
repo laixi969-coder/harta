@@ -1,5 +1,5 @@
 /* Harta Workspace — Workspace navigation, controls and content */
-@import url("./studio-tokens.css?v=20261203");
+@import url("./studio-tokens.css?v=20261226");
 
 /* Keyword intake preview */
 #keyword-preview fieldset{min-width:0;margin:16px 0 0;padding:16px;border:1px solid var(--border);border-radius:var(--r)}
@@ -12,7 +12,7 @@ body[data-shell="future-studio"]{background:var(--page);color:var(--ink-1);font-
 body[data-shell="future-studio"]::before{display:none}
 body .shell{display:block;max-width:none;margin:0;min-height:100dvh;border:0;border-radius:0;overflow:visible}
 
-body .rail{position:sticky;top:0;height:64px;width:100%;display:flex;flex-direction:row;align-items:center;gap:32px;padding:0 max(24px,calc((100vw - 1360px)/2));border:0;border-bottom:1px solid var(--border);background:var(--rail);backdrop-filter:none;z-index:60}
+body .rail{position:sticky;top:0;height:64px;width:100%;display:flex;flex-direction:row;align-items:center;gap:32px;padding:0 max(32px,calc((100vw - 1296px)/2));border:0;border-bottom:1px solid var(--border);background:var(--rail);backdrop-filter:none;z-index:60}
 body .rail .brand{flex:0 0 112px;margin:0;padding:0;border:0}
 .rail .brand .logo{width:112px;max-height:40px;object-fit:contain;display:block}
 .rail .brand-line{display:none}
@@ -23,7 +23,11 @@ body .rail nav{display:flex;flex-direction:row;flex:1;justify-content:space-betw
 .studio-primary-nav,.studio-aux-nav{display:flex;align-items:center;gap:4px}
 body .rail a,body .rail button.linkish{position:relative;display:flex;align-items:center;gap:8px;min-height:40px;margin:0;width:auto;padding:8px 14px;border:0;border-radius:var(--r);font:500 14px/1.4 var(--font-ui);letter-spacing:0;color:var(--rail-ink);text-decoration:none;white-space:nowrap;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
 body .rail a:hover,body .rail button.linkish:hover{color:var(--ink-1);background:var(--accent-soft)}
-body .rail a.on,body .rail a.on:hover,[data-theme="light"] body .rail :is(a,button.linkish).on,[data-theme="light"] body .rail :is(a,button.linkish).on:hover{background:var(--accent);color:var(--on-accent);box-shadow:none}
+body .rail a.on,body .rail a.on:hover,[data-theme="light"] body .rail :is(a,button.linkish).on,[data-theme="light"] body .rail :is(a,button.linkish).on:hover{background:var(--accent-soft);color:var(--accent-ink);font-weight:600;box-shadow:none}
+@media(min-width:861px){
+  body .rail .studio-primary-nav a{border-radius:0;min-height:44px;font-size:15px}
+  body[data-shell] .rail .studio-primary-nav a.on,body[data-shell] .rail .studio-primary-nav a.on:hover{background:transparent;box-shadow:inset 0 -2px var(--ink-1)}
+}
 body .rail .icon{margin:0;width:16px;height:16px;stroke-width:1.5;color:currentColor;flex:none}
 
 body .rail-more{position:relative;margin:0;padding:0;border:0;width:auto;display:block}
@@ -46,9 +50,8 @@ body .main{position:relative;max-width:1360px;margin:0 auto;padding:0 32px 64px;
 .mast span{font-size:12px;line-height:16px;letter-spacing:.01em;text-transform:none;color:var(--ink-3);font-variant-numeric:tabular-nums}
 .main>.mast span:first-child{display:inline-flex;align-items:center;gap:8px;color:var(--ink-2)}
 .main>.mast span:first-child::before{content:"";width:8px;height:8px;border-radius:1px;background:var(--accent);flex:none}
-.main>.topbar{padding:8px 0 16px;margin:0;gap:12px}
-.who{font-size:13px;line-height:20px;letter-spacing:0;color:var(--ink-2)}
-.tools{gap:8px}
+.rail .who{overflow-wrap:anywhere;font:13px/20px var(--font-ui);letter-spacing:0;color:var(--ink-2);padding:12px 12px 4px}
+.tools{gap:8px;align-items:center}
 .tools .btn{font-size:13px;min-height:36px;padding:6px 12px}
 .tools .btn .icon{width:16px;height:16px;stroke-width:1.5}
 
@@ -151,24 +154,22 @@ body[data-shell="future-studio"] .stamp{color:var(--accent-ink);border-color:col
 .studio-path-stats dt{font-size:12px;line-height:16px;color:var(--ink-3)}
 .studio-path-stats dd{margin:8px 0 0;font:500 24px/1.1 Inter,var(--font-ui);font-variant-numeric:tabular-nums;color:var(--ink-1)}
 
-.studio-demand-list,.studio-recent-works{flex:1;padding:16px 0;min-height:120px}
-.cm-root :is(.studio-demand-list,.studio-recent-works)>h3{font-size:12px;line-height:16px;font-weight:500;color:var(--ink-3);margin:0 0 12px}
-.studio-demand{display:grid;grid-template-columns:56px minmax(0,1fr);gap:4px 12px;padding:12px 0;margin:0;border-top:1px solid var(--border)}
-.studio-demand>span{font-family:var(--font-meta);font-size:12px;color:var(--ink-3);padding-top:2px}
-.studio-demand blockquote{font-size:14px;line-height:1.6;margin:0;color:var(--ink-1);overflow-wrap:anywhere}
-.studio-demand>small{grid-column:2;font-family:var(--font-meta);font-size:12px;color:var(--ink-3)}
+.studio-recent-works{padding:16px 0 0}
+.cm-root .studio-recent-works>h3{font-size:12px;line-height:16px;font-weight:500;color:var(--ink-3);margin:0 0 12px}
+
+
+
+
 .cm-root .studio-lane-empty{font-size:13px;line-height:1.6;max-width:360px;margin:16px 0;color:var(--ink-3)}
 
-/* Contact-sheet film frame cards for real works */
+/* Recent work uses only saved covers. */
 .studio-recent-works{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-content:start}
 .studio-recent-works>h3,.studio-recent-works>.studio-lane-empty{grid-column:1/-1}
-.studio-work{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;padding:8px;border:3px solid var(--film);border-radius:2px;background:var(--bg);color:var(--ink-1);text-align:left;cursor:pointer;min-height:0;transition:border-color 150ms var(--ease),background-color 150ms var(--ease)}
-[data-theme="dark"] .studio-work{border-color:rgba(240,237,230,.15);background:var(--film)}
-.studio-work:hover{color:var(--ink-1);border-color:var(--construction-blue);background:var(--zone)}
-.studio-work img,.studio-no-cover{grid-column:1/-1;width:100%;height:104px;aspect-ratio:auto;border-radius:0;object-fit:cover;background:var(--panel-2)}
-.studio-no-cover{display:grid;place-items:center;color:var(--ink-3);font-size:12px;font-family:var(--font-meta)}
-.studio-work>span:nth-child(2){grid-column:1;min-width:0;padding-left:4px}
-.studio-work>span:last-child{grid-column:2;grid-row:2;padding-right:4px;font-size:16px;color:var(--studio-content-ink)}
+.studio-work{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;padding:8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);color:var(--ink-1);text-align:left;cursor:pointer}
+.studio-work:hover{border-color:var(--control-border-hover);background:var(--zone)}
+.studio-work img,.studio-no-cover{width:44px;height:56px;border-radius:4px;object-fit:cover;background:var(--zone)}
+.studio-no-cover{display:grid;place-items:center;color:var(--ink-3);font-size:12px}
+.studio-work>span:last-child{font-size:16px;color:var(--studio-content-ink)}
 .studio-work strong{display:block;font-size:13px;line-height:1.45;font-weight:500;color:var(--ink-1)}
 .studio-work small{display:block;margin-top:4px;font-family:var(--font-meta);font-size:12px;color:var(--ink-3)}
 
@@ -547,9 +548,8 @@ body[data-shell="future-studio"] .cm-calendar-date small{color:var(--ink-2)}
 @media(max-width:860px){
   body .main{padding:0 16px 48px}
   .main>.mast{padding-top:12px;height:28px}
-  .main>.topbar{padding:8px 0 16px}
   .who{max-width:100%;font-size:12px}
-  .tools{gap:8px}
+  .tools{gap:8px;align-items:center}
   .tools .btn{padding:8px 12px}
   body .rail{position:static;display:flex;flex-direction:column;align-items:stretch;width:100%;height:auto;min-height:100%;padding:20px;border:0;gap:12px}
   .rail .brand{display:none}
@@ -576,7 +576,7 @@ body[data-shell="future-studio"] .cm-calendar-date small{color:var(--ink-2)}
   .studio-lane-content .studio-path-result{min-height:76px;padding:12px 16px}
   .studio-lane-active .studio-path-result>strong,
   .studio-lane-content .studio-path-result>strong{font-size:40px}
-  .studio-demand-list,.studio-recent-works{min-height:112px}
+
   .studio-path-stats dd{font-size:20px}
   .cm-next.studio-action-strip{padding:16px;align-items:flex-start;flex-direction:column;gap:12px}
   .cm-panel,body[data-shell="future-studio"] .cm-panel,body[data-shell="future-studio"] .cm-content-library{padding:16px}
@@ -633,6 +633,5 @@ body[data-shell="future-studio"] .cm-calendar-date small{color:var(--ink-2)}
 @media(max-width:520px){
   .studio-recent-works{grid-template-columns:minmax(0,1fr)}
   .studio-path-stats>div{padding-inline:8px}
-  .studio-work{grid-template-columns:minmax(0,1fr) auto}
 }
 @media(prefers-reduced-motion:reduce){body *,body *::before,body *::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}

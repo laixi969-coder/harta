@@ -77,8 +77,11 @@ try {
   await crm.getByText('查看评定依据',{exact:true}).click();
   assert.ok((await crm.getByRole('region',{name:'线索分级'}).innerText()).includes(quote));
   await page.locator('[data-nav=workbench]').click();
-  await home.getByText('A 级待排期',{exact:true}).waitFor();
-  await home.locator('[aria-label=今天值得处理] [data-cm=open-contact][data-id=parent]').click();
+  await home.getByRole('heading',{name:'A 级待排期：试听家长',exact:true}).waitFor();
+  // The priority action is shown once, outside the list of remaining follow-ups.
+  const schedule=home.locator('[data-cm=open-contact][data-id=parent]');
+  assert.equal(await schedule.count(),1);
+  await schedule.click();
   await crm.getByRole('button',{name:'安排下一步'}).click();
   const follow=crm.locator('[data-cm-form=contact-followup]');
   assert.equal(await follow.getByLabel('下一步',{exact:true}).evaluate(el=>document.activeElement===el),true);

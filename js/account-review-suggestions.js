@@ -16,7 +16,7 @@ export function reviewExperiment(group, suggestions) {
   return goal ? null : suggestions[0] || null;
 }
 
-export function accountReviewSuggestions(group) {
+export function accountReviewSuggestions(group, cohortKey=comparisonKey) {
   if (!group?.accountId || !group.platform || !group.start || !group.end) return [];
   const rows=group.rows || [];
   // Ambiguous duplicated publications are not independent samples.
@@ -25,7 +25,7 @@ export function accountReviewSuggestions(group) {
   const sample=rows.filter(row=>row.publicationId && counts.get(row.publicationId)===1);
   const cohorts=new Map();
   for(const row of sample) {
-    const key=comparisonKey(row);
+    const key=cohortKey(row);
     if(!key || (group.filterGoal && row.goal!==group.filterGoal))continue;
     if(!cohorts.has(key))cohorts.set(key,[]);
     cohorts.get(key).push(row);

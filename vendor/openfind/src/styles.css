@@ -865,8 +865,8 @@ svg {
   color: var(--ink-3);
 }
 .input-with-icon:focus-within {
-  border-color: #ee8d9f;
-  box-shadow: 0 0 0 3px #ef365507;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .input-with-icon > input {
   border: 0;
@@ -1317,7 +1317,7 @@ svg {
   left: 7px;
   top: 7px;
   font-size: 12px;
-  background: #37261ad9;
+  background: #111519d9;
   color: #fff;
   padding: 4px 5px;
   border-radius: 4px;
@@ -1361,8 +1361,8 @@ svg {
   display: flex;
   align-items: center;
   gap: 2px;
-  background: #fff9f0df;
-  color: #b38956;
+  background: var(--bg);
+  color: var(--ink-1);
   border-radius: 4px;
   font-size: 12px;
   padding: 4px 5px;
@@ -2386,7 +2386,7 @@ blockquote {
   background: var(--glass-surface);
   padding: 4px 8px;
   font-size: 12px;
-  color: #a59783;
+  color: var(--ink-2);
 }
 .draft-state.published {
   color: #6da18b;
@@ -4333,8 +4333,8 @@ blockquote {
   color: #4676a2;
 }
 .workflow-status.paused {
-  background: #fff4e0;
-  color: #916419;
+  background: var(--zone);
+  color: var(--warn);
 }
 .workflow-status.completed {
   background: var(--zone);

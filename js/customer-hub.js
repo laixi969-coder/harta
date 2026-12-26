@@ -51,37 +51,47 @@ export function customerHub(ui){
   const pages=new Map(), secrets=new Map();
   let days=7, selectedMetric;
   const metrics={newPeople:'新增客户',effective:'首次有效',won:'成交'};
-  function discover(q,c){
-    const {tab=q.ready.length||!q.review.length?'ready':'review',index=0}=pages.get(c.id)||{};
-    const list=q[tab],offset=Math.min(index,Math.max(0,Math.ceil(list.length/10)-1))*10;
-    const labels={ready:'优先核实',review:'补充判断',research:'选题线索'};
-    const card=s=>{
+  function candidateActions(s,customerId,context='',research=false){
       const snippet=s.sourceType==='search_summary';
       const source=s.url?anchor(s.url,'原文'):'';
       const review=snippet?button('raw-signal','回源核实',s.id):
-        panel('verify-'+s.id,'核实原话',form('hub-verify',`
+        panel(context+'verify-'+s.id,'核实原话',form('hub-verify',`
         ${s.publicationId?'<label class="cm-check"><input type="checkbox" name="publicationId" value="'+esc(s.publicationId)+'" required>已核对本账号的发布链接与评论</label>':''}
         ${select('action','核实结果',[['triage','原话真实，条件待核实'],['confirm','已核实适配，值得跟进']])}
-        ${area('note','核实依据','',true,500)}${submit('保存到客户')}`,s.id));
+        ${area('note','核实依据','',true,500)}${submit('保存到客户')}`,s.id,'',context));
+      return `<div class="hub-choices">${review}${source}
+        ${s.existingId?button('open-contact','已有客户',s.existingId):''}
+        ${panel(context+'reject-'+s.id,'排除',form('hub-reject',select('reason','排除原因',[['','请选择'],...rejectedReasons])+submit('保留原文并排除'),s.id,'',context))}
+        <details class="hub-context" data-cm-detail="${esc(customerId+':'+context+'context:'+s.id)}"><summary>更多</summary>
+          <p>${esc([research?s.reason:'',s.route].filter(Boolean).join(' · '))}</p>
+          ${s.context?.map(m=>`<p>${esc(m.role)}　${esc(m.text)}</p>`).join('')||''}
+          ${s.authorUrl?anchor(s.authorUrl,'主页'):''}
+          ${!snippet&&s.sourceType!=='request_post'?button('raw-signal','原文与选题',s.id):''}
+        </details></div>`;
+  }
+  const pageSize=10;
+  function selectCandidate(ready,id,customerId){
+    const index=ready.findIndex(row=>row.id===id);
+    if(index<0)return false;
+    pages.set(customerId,{tab:'ready',index:Math.floor(index/pageSize)});
+    return true;
+  }
+  function discover(q,c){
+    const {tab=q.ready.length||!q.review.length?'ready':'review',index=0}=pages.get(c.id)||{};
+    const list=q[tab],offset=Math.min(index,Math.max(0,Math.ceil(list.length/pageSize)-1))*pageSize;
+    const labels={ready:'优先核实',review:'补充判断',research:'选题线索'};
+    const card=s=>{
       return `<article class="hub-item" data-candidate="${esc(s.id)}">
         <small>${esc([s.sourceLabel,s.platform,s.authorName||'身份待核实',s.publishedAt?stamp(s.publishedAt):'时间未知'].join(' · '))}</small>
         <blockquote>${esc(s.text.slice(0,800))}</blockquote>
         ${tab!=='research'?`<p class="meta">${esc(s.reason)}</p>`:''}
-        <div class="hub-choices">${review}${source}
-        ${s.existingId?button('open-contact','已有客户',s.existingId):''}
-        ${panel('reject-'+s.id,'排除',form('hub-reject',select('reason','排除原因',[['','请选择'],...rejectedReasons])+submit('保留原文并排除'),s.id))}
-        <details class="hub-context" data-cm-detail="${esc(c.id+':context:'+s.id)}"><summary>更多</summary>
-          <p>${esc([tab==='research'?s.reason:'',s.route].filter(Boolean).join(' · '))}</p>
-          ${s.context?.map(m=>`<p>${esc(m.role)}　${esc(m.text)}</p>`).join('')||''}
-          ${s.authorUrl?anchor(s.authorUrl,'主页'):''}
-          ${!snippet&&s.sourceType!=='request_post'?button('raw-signal','原文与选题',s.id):''}
-        </details></div>
+        ${candidateActions(s,c.id,'',tab==='research')}
       </article>`;
     };
     return `<section class="hub-work">
       <div class="hub-tabs" aria-label="需求分类">${Object.entries(labels).map(([k,v])=>`<button type="button" data-cm="hub-tab" data-id="${k}" aria-pressed="${k===tab}">${v} <b>${q[k].length}</b></button>`).join('')}</div>
-      ${list.slice(offset,offset+10).map(card).join('')||`<div class="hub-blank"><h2>${tab==='ready'?'近 7 天暂无优先候选':'暂无'+labels[tab]}</h2><p>${tab==='ready'?'搜索求助原帖，或采集相关作品下的新评论。':'可在全部记录中回看原文。'}</p></div>`}
-      <div class="acts">${offset?button('hub-page','上一页',tab+':'+(offset/10-1)):''}${offset+10<list.length?button('hub-page','下一页',tab+':'+(offset/10+1)):''}</div>
+      ${list.slice(offset,offset+pageSize).map(card).join('')||`<div class="hub-blank"><h2>${tab==='ready'?'近 7 天暂无优先候选':'暂无'+labels[tab]}</h2><p>${tab==='ready'?'搜索求助原帖，或采集相关作品下的新评论。':'可在全部记录中回看原文。'}</p></div>`}
+      <div class="acts">${offset?button('hub-page','上一页',tab+':'+(offset/pageSize-1)):''}${offset+pageSize<list.length?button('hub-page','下一页',tab+':'+(offset/pageSize+1)):''}</div>
     </section>`;
   }
   function pendingReplies(contacts){
@@ -269,5 +279,5 @@ export function customerHub(ui){
     if(act==='hub-page'){const [tab,index]=id.split(':');pages.set(cId,{tab,index:Number(index)});}
     if(act==='hub-secret')secrets.delete(id);
   }
-  return {discover,pendingReplies,inbox,contact,intakes,report,click,secrets};
+  return {discover,candidateActions,selectCandidate,pendingReplies,inbox,contact,intakes,report,click,secrets};
 }

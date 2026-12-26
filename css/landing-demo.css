@@ -8,7 +8,7 @@
 #try-harta:focus {outline:none}
 #try-harta::before {
   content:"";position:absolute;inset:calc(-1 * var(--veil)) 0 0;pointer-events:none;z-index:-1;
-  background:linear-gradient(166deg,#fff6e0bd,#f0f4e8ca 52%,#fff7e6c4),linear-gradient(transparent 30%,#fffcf77a);
+  background:linear-gradient(166deg,#ffffffbd,#ffffffca 52%,#ffffffc4),linear-gradient(transparent 30%,#ffffff7a);
   backdrop-filter:blur(20px) saturate(112%);
   -webkit-backdrop-filter:blur(20px) saturate(112%);
   mask-image:linear-gradient(transparent,#000 var(--veil));
@@ -74,9 +74,9 @@
 .story-art,.depth-canvas {position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;object-position:50% 66%}
 .story-visual::after {
   content:"";position:absolute;inset:0;
-  background:linear-gradient(var(--paper),#faf8edbf 28%,#faf9f2e6 47%,transparent 81%,var(--paper));
+  background:linear-gradient(var(--paper),#ffffffbf 28%,#ffffffe6 47%,transparent 81%,var(--paper));
 }
-.story-reverse .story-visual::after {background:linear-gradient(var(--paper),#f9f2e4d9 34%,#fbf7ecdc 53%,transparent 79%)}
+.story-reverse .story-visual::after {background:linear-gradient(var(--paper),#ffffffd9 34%,#ffffffdc 53%,transparent 79%)}
 .depth-canvas {opacity:.45}
 .story-index,.visual-caption {display:none}
 
@@ -85,8 +85,8 @@
   [data-comment] {padding:15px 0;gap:10px}
   .example-answer [role=group] {gap:17px}
   .story {gap:36px;padding-bottom:260px}
-  .story .story-visual::after {background:linear-gradient(0deg,var(--paper),transparent 80px,#faf8ede8 260px,var(--paper))}
-  .story.story-reverse .story-visual::after {background:linear-gradient(0deg,transparent 65px,#fcf4e6ee 260px,var(--paper))}
+  .story .story-visual::after {background:linear-gradient(0deg,var(--paper),transparent 80px,#ffffffe8 260px,var(--paper))}
+  .story.story-reverse .story-visual::after {background:linear-gradient(0deg,transparent 65px,#ffffffee 260px,var(--paper))}
 }
 @media(max-width:760px){
   #try-harta {scroll-margin-top:clamp(16px,100svh - 675px,17svh)}

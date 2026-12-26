@@ -1,7 +1,4 @@
 /* Keep decisions and evidence together on both sizes of screen. */
-body[data-shell="future-studio"] {
-  background: linear-gradient(165deg, var(--central-tint) -220px, transparent 420px), var(--glass-canvas);
-}
 .first-tasks {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -25,9 +22,6 @@ body[data-shell="future-studio"] {
 .topic-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; padding: 12px 0; }
 .topic-row + .topic-row { border-top: 1px solid var(--border); }
 .topic-row strong { flex: 1 1 14em; overflow-wrap: anywhere; color: var(--ink-1); }
-.studio-demand { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-.studio-demand :is(span, blockquote, small) { grid-column: 1; }
-.studio-demand > .btn { grid-column: 2; grid-row: 1 / 4; }
 .acq-signal[data-demand-id] { scroll-margin-block: 72px; }
 .cm-acquisition-more > div { max-height: min(65dvh, 520px); overflow-y: auto; overscroll-behavior: contain; }
 .creation-tools[hidden] { display: none; }
@@ -41,11 +35,6 @@ body[data-shell="future-studio"] {
   .cm-root .first-tasks h2 { font-size: 18px; }
   .first-tasks .btn { padding-inline: 12px; }
   .cm-acquisition-flow .btn { flex: 1; min-height: 44px; justify-content: center; }
-  .main > .topbar { padding-block: 4px 8px; flex-wrap: nowrap; }
-  .topbar .tools { width: auto; flex-shrink: 0; }
-  .topbar .who { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .topbar [data-theme-toggle] span { display: none; }
-  body[data-shell] .topbar .btn { min-height: 44px; min-width: 44px; padding-inline: 10px; }
   body[data-shell] .cm-content-tabs[role=tablist] {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     padding: 3px;
@@ -64,5 +53,4 @@ body[data-shell="future-studio"] {
   .cm-root .cm-heading { gap: 8px; margin-block-end: 12px; }
   .cm-root .cm-heading .cm-business { min-width: 0; }
   .cm-root .cm-heading .cm-business select { min-width: 0; max-width: 100%; }
-  .studio-demand > .btn { padding-inline: 10px; }
 }

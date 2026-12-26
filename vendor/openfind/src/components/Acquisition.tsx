@@ -28,7 +28,7 @@ export function Acquisition() {
   const [linksText,setLinksText] = useState(initial?.input.links?.join('\n') || '');
   let linkInfo:ReturnType<typeof parseWorkLinks>|undefined;
   try { if(linksText.trim()) linkInfo=parseWorkLinks(linksText); } catch {}
-  const {keyword,setKeyword,suggestions}=useBusinessSearch(data.jobs,platform,data.settings.mode,new URLSearchParams(location.search).has('workflow') ? initial?.input.keyword||'' : '');
+  const {keyword,setKeyword,suggestions}=useBusinessSearch(new URLSearchParams(location.search).has('workflow') ? initial?.input.keyword||'' : '');
   const sourcePlatform=inputKind==='links'?linkInfo?.platform:platform;
   const issue=sourcePlatform?sourceIssue(data,sourcePlatform,true,inputKind==='links'):'';
   const [searchLimit, setSearchLimit] = useState(10);

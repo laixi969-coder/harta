@@ -40,7 +40,6 @@ export function studioAcquisitionOverview(customer,acquisition={},contentStates=
     <article class="studio-lane studio-lane-active">
       <header><h2>主动找客</h2><span class="studio-path-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></span></header>
       ${summary(r.paths.active,'待核实',signals.length)}
-      <div class="studio-demand-list">${signals.slice(0,2).map(s=>`<div class="studio-demand"><span>${esc([s.platform||'平台待核实',s.reason].filter(Boolean).join(' · '))}</span><blockquote>${esc(String(s.text||'原文待补充').slice(0,80))}</blockquote>${action('pending-needs','核实需求',s.id)}</div>`).join('')}</div>
       <footer>${action('go-prospecting','搜索作品与需求','',true)}${action('import-needs','导入需求')}</footer>
     </article>
     <article class="studio-lane studio-lane-content">

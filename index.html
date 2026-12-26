@@ -27,11 +27,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/axon-theme.css">
-  <link rel="stylesheet" href="css/future-studio.css?v=20261203">
+  <link rel="stylesheet" href="css/future-studio.css?v=20261226">
   <link rel="stylesheet" href="/css/liquid-glass.css">
   <link rel="stylesheet" href="/css/creative-lab.css">
   <link rel="stylesheet" href="/css/task-focus.css">
   <link rel="stylesheet" href="/css/customer-hub.css">
+  <link rel="stylesheet" href="/css/creation-home.css">
+  <link rel="stylesheet" href="/css/account-review.css">
 </head>
 <body data-shell="future-studio">
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -85,10 +87,15 @@
               <p class="rail-group-label">资料与连接</p>
               <a href="#" data-nav="customers">业务档案</a>
               <a href="#" data-nav="connections">渠道管理</a>
+              <div class="who" id="who">正在确认登录…</div>
               <a href="#" id="nav-logout">退出登录</a>
             </div>
           </details>
           <a href="#" data-nav="settings"><svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>设置</a>
+          <div class="tools">
+            <button class="btn ghost" data-theme-toggle type="button" aria-label="深色模式" title="切换深浅模式" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-contrast"></use></svg><span>切换主题</span></button>
+            <button class="btn ghost" data-cm="new-business" type="button" aria-label="添加业务" title="添加业务"><svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg><span>添加业务</span></button>
+          </div>
         </div>
       </nav>
     </aside>
@@ -97,13 +104,6 @@
         <span>Harta · 增长工作台</span>
         <span id="mast-date"></span>
       </header>
-      <div class="topbar">
-        <div class="who" id="who">正在确认登录…</div>
-        <div class="tools">
-          <button class="btn ghost" data-theme-toggle type="button" aria-label="深色模式" title="切换深浅模式" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-contrast"></use></svg><span>深浅</span></button>
-          <button class="btn ghost" data-cm="new-business"><svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>添加业务</button>
-        </div>
-      </div>
       <div class="job-center hidden" id="job-center" aria-label="生成任务"></div>
 
 <section class="hidden cm-root" data-view="opportunities"><div id="cm-opportunities"></div></section>

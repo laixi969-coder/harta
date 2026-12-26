@@ -9,7 +9,6 @@ import {
   Sparkles,
   ChevronDown,
   ChevronRight,
-  SlidersHorizontal,
   Download,
   LayoutGrid,
   Terminal,
@@ -60,7 +59,7 @@ export function Discover() {
       ? requestedPlatform
       : data.settings.platform || 'xiaohongshu',
   );
-  const {keyword,setKeyword,suggestions}=useBusinessSearch(data.jobs,platform,data.settings.mode,params.has('job')?initialJob?.keyword || '':'');
+  const {keyword,setKeyword,suggestions}=useBusinessSearch(params.has('job')?initialJob?.keyword || '':'');
   const issue=sourceIssue(data,platform);
   const [limit, setLimit] = useState(20),
     [sort, setSort] = useState<SearchInput['sort']>(initialJob?.query?.sort || 'latest'),
@@ -92,6 +91,8 @@ export function Discover() {
     (j) => j.type === 'search' && (j.platform || 'xiaohongshu') === platform,
   );
   const job = searches.find((j) => j.id === jobId) || searches[0];
+  const apiSource = data.sources?.[platform]?.provider;
+  const provider = apiSource==='redfox' ? 'RedFox' : apiSource==='tikhub' ? 'TikHub' : '';
   const running =
     data.jobs.some((j) => j.status === 'running') ||
     data.workflows.some((w) => w.status === 'running');
@@ -100,6 +101,8 @@ export function Discover() {
     if (scope === 'library' || !job) return data.notes.filter(n => n.platform === platform && n.source === data.settings.mode);
     return (job?.resultIds || []).map((id) => byId.get(id)).filter((n): n is Note => !!n);
   }, [data.notes, data.settings.mode, job, scope, platform]);
+  const firstSearch = !job && !notes.length;
+  const Results = firstSearch ? 'details' : 'section';
   const priorities = useMemo(
     () => new Map(notes.map((n) => [n.id, acquisitionPriority(n, data.comments)])),
     [notes, data.comments],
@@ -150,7 +153,7 @@ export function Discover() {
     finally { setDetailBusy(''); }
   }
   async function start(overrides: Partial<SearchInput> = {}) {
-    if (issue) return;
+    if (issue || running || busy) return;
     setBusy(true);
     try {
       const input = {
@@ -169,6 +172,7 @@ export function Discover() {
       history.replaceState(null, '', workbenchLocation({platform: input.platform, job: j.id}, 'discover'));
       setSelected([]);
       setScope('job');
+      setTopic('');
       setQuery('');
       setFilter('all');
       setView('cards');
@@ -257,22 +261,12 @@ export function Discover() {
   ];
   const searchActions = (
     <div className="modal-action-row search-actions">
-      <span className="platform-status">
-        {!embedded && <span className="xhs-icon">{platform === 'douyin' ? '抖音' : '小红书'}</span>}
-        <span className="status-mini">{data.settings.mode === 'demo' ? '演示模式' : '真实模式'}</span>
-      </span>
+      <span className="search-mode">{data.settings.mode==='demo' ? '演示数据' :
+        !issue && provider ? provider+' 可能按请求计费' : '真实模式'}</span>
       <button className="btn" onClick={() => navigate('acquisition')}>粘贴作品链接</button>
     </div>
   );
-  return (
-    <>
-      {!embedded && <div className="acquisition-entry">
-        <span>把搜索、评论采集与候选判断一次完成</span>
-        <button className="btn primary" onClick={() => navigate('acquisition')}>
-          打开一键获客 <ArrowRight size={14} />
-        </button>
-      </div>}
-      {!embedded && <PageHeading title="发现作品" action={searchActions} />}
+  const assistant = (
       <details className="agent-options" open={embedded ? undefined : true}><summary>任务助手</summary><section className="agent-panel">
         <div className="agent-label">
           <span className="sparkle-box">
@@ -322,10 +316,20 @@ export function Discover() {
           <div className="plan-text">
             <Check size={13} />
             {planText}
-            <span>规则解析器 · 可在下方调整</span>
+            <span>可在筛选与采集设置中调整</span>
           </div>
         )}
       </section></details>
+  );
+  return (
+    <>
+      {!embedded && <div className="acquisition-entry">
+        <span>把搜索、评论采集与候选判断一次完成</span>
+        <button className="btn primary" onClick={() => navigate('acquisition')}>
+          打开一键获客 <ArrowRight size={14} />
+        </button>
+      </div>}
+      {!embedded && <PageHeading title="发现作品" action={searchActions} />}
       {!embedded && <div className="workflow-steps">
         {steps.map((s, i) => (
           <div
@@ -350,39 +354,16 @@ export function Discover() {
       <div className="discover-layout">
         <section className="search-panel panel">
           <div className="section-title">
-            <SlidersHorizontal size={17} />
             <h2>搜索作品</h2>
             {embedded && searchActions}
           </div>
-          <SearchSource key={platform} platform={platform} issue={issue}/>
           <form
+            id="discovery-search" className="discovery-search"
             onSubmit={(e) => {
               e.preventDefault();
               void start();
             }}
           >
-
-            <div className="prompt-examples" aria-label="获客搜索策略">
-              {(
-                [
-                  ['latest', '近期需求', 20],
-                  ['general', '相关作品', 20],
-                  ['popular', '高互动', 10],
-                ] as const
-              ).map(([value, label, count]) => (
-                <button
-                  type="button"
-                  key={value}
-                  onClick={() => {
-                    setSort(value);
-                    setLimit(count);
-                    setResultSort('acquisition');
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
             {!embedded && <><label className="field-label" htmlFor="collection">
               采集功能
             </label>
@@ -396,46 +377,109 @@ export function Discover() {
               <option value="search">关键词搜索笔记</option>
               <option value="comments">作品评论与楼中楼</option>
             </select></>}
-            <label className="field-label" htmlFor="keyword">
-              搜索关键词<span>必填</span>
-            </label>
-            <div className="input-with-icon">
-              <Search size={15} />
-              <input
-                id="keyword"
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="输入行业、产品或话题"
-                maxLength={100}
-                required
-              />
+            <div className="discovery-query">
+              <div>
+                <label className="field-label" htmlFor="keyword">
+                  搜索关键词<span>必填</span>
+                </label>
+                <div className="input-with-icon">
+                  <Search size={15} />
+                  <input
+                    id="keyword"
+                    value={keyword}
+                    onChange={(e) => setKeyword(e.target.value)}
+                    placeholder="输入行业、产品或话题"
+                    maxLength={100}
+                    required
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="field-label" htmlFor="search-platform">
+                  数据平台
+                </label>
+                <select
+                  id="search-platform"
+                  value={platform}
+                  onChange={(e) => {
+                    setPlatform(e.target.value as Platform);
+                    setTopic('');
+                    setSelected([]);
+                    setJobId('');
+                  }}
+                >
+                  <option value="xiaohongshu">小红书 · 图文与视频</option>
+                  <option value="douyin">抖音 · 视频与图文</option>
+                </select>
+              </div>
+              <div className="search-actions">
+                <button
+                  type="submit"
+                  className="btn primary"
+                  disabled={!!issue || busy || running || !keyword.trim()}
+                >
+                  {busy ? (
+                    <Busy />
+                  ) : (
+                    <>
+                      <Search size={16} />
+                      开始搜索
+                    </>
+                  )}
+                </button>
+                {job?.status==='running' && <button
+                  type="button"
+                  className="stop-btn"
+                  onClick={() => void stop()}
+                  aria-label="停止搜索"
+                >
+                  <Square size={14} />
+                </button>}
+              </div>
             </div>
-
-            {suggestions.length>0 && <div className="filter-tabs business-keywords" aria-label="业务建议词"><span className="suggestion-label">建议词 · 待验证</span>{suggestions.map(term=><button type="button" key={term} onClick={()=>setKeyword(term)}>{term}</button>)}</div>}
-            <label className="field-label" htmlFor="search-platform">
-              数据平台
-            </label>
-            <select
-              id="search-platform"
-              value={platform}
-              onChange={(e) => {
-                setPlatform(e.target.value as Platform);
-                setTopic('');
-                setSelected([]);
-                setJobId('');
-              }}
-            >
-              <option value="xiaohongshu">小红书 · 图文与视频</option>
-              <option value="douyin">抖音 · 视频与图文</option>
-            </select>
-            <details className="search-advanced" open={embedded ? undefined : true}><summary>筛选与采集设置</summary>
+            {job?.status === 'running' ? (
+              <div className="task-status">
+                <span className="dot" />
+                正在采集 · 已获取 {job.count} 条
+              </div>
+            ) : job?.status === 'failed' ? (
+              <div className="task-status failure">{job.error}</div>
+            ) : null}
+          </form>
+          <SearchSource key={platform} platform={platform} issue={issue}/>
+          <div className="discovery-tools">
+            {suggestions.length>0 && <div className="filter-tabs business-keywords" aria-label="业务建议词"><span className="suggestion-label">建议词</span>{suggestions.map(term=><button type="button" key={term} aria-pressed={keyword===term} onClick={()=>setKeyword(term)}>{term}</button>)}</div>}
+            <details className="search-advanced" open={embedded ? undefined : true}>
+              <summary>筛选与采集设置 <span>{sort==='latest'?'最新发布':sort==='general'?'综合排序':'最热优先'} · {limit ? `最多 ${limit} 篇` : data.settings.mode==='demo' ? '不限' : '请填写上限'}{forceRefresh?' · 强制刷新':''}</span></summary>
+            <div className="prompt-examples" aria-label="获客搜索策略">
+              {(
+                [
+                  ['latest', '近期需求', 20],
+                  ['general', '相关作品', 20],
+                  ['popular', '高互动', 10],
+                ] as const
+              ).map(([value, label, count]) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={sort===value && limit===count}
+                  onClick={() => {
+                    setSort(value);
+                    setLimit(count);
+                    setResultSort('acquisition');
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="field-row">
               <div>
                 <label className="field-label" htmlFor="limit">
                   结果上限
                 </label>
                 <input
-                  id="limit"
+                  id="limit" form="discovery-search"
                   type="number"
                   min={data.settings.mode === 'live' ? 1 : 0}
                   max={data.settings.mode === 'live' ? 100 : 500}
@@ -448,7 +492,7 @@ export function Discover() {
                   搜索排序
                 </label>
                 <select
-                  id="sort"
+                  id="sort" form="discovery-search"
                   value={sort}
                   onChange={(e) => setSort(e.target.value as SearchInput['sort'])}
                 >
@@ -469,7 +513,7 @@ export function Discover() {
                   笔记类型
                 </label>
                 <select
-                  id="note-type"
+                  id="note-type" form="discovery-search"
                   value={noteType}
                   onChange={(e) => setNoteType(e.target.value as SearchInput['noteType'])}
                 >
@@ -483,7 +527,7 @@ export function Discover() {
                   请求间隔
                 </label>
                 <select
-                  id="interval"
+                  id="interval" form="discovery-search"
                   value={interval}
                   onChange={(e) => setInterval(Number(e.target.value))}
                 >
@@ -537,53 +581,15 @@ export function Discover() {
             )}
             <label className="field-label">
               <input
-                type="checkbox"
+                type="checkbox" form="discovery-search"
                 checked={forceRefresh}
                 onChange={(e) => setForceRefresh(e.target.checked)}
               />
               刷新平台数据（默认复用5分钟内已有结果）
             </label>
             </details>
-            <div className="search-actions">
-              <button
-                type="submit"
-                className="btn primary"
-                disabled={!!issue || busy || running || !keyword.trim()}
-              >
-                {busy ? (
-                  <Busy />
-                ) : (
-                  <>
-                    <Search size={16} />
-                    开始搜索
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                className="stop-btn"
-                disabled={job?.status !== 'running'}
-                onClick={() => void stop()}
-                aria-label="停止搜索"
-              >
-                <Square size={14} />
-              </button>
-            </div>
-            {job?.status === 'running' ? (
-              <div className="task-status">
-                <span className="dot" />
-                正在采集 · 已获取 {job.count} 条
-              </div>
-            ) : job?.status === 'failed' ? (
-              <div className="task-status failure">{job.error}</div>
-            ) : (
-              <div className="field-hint centered">
-                {data.settings.mode === 'demo'
-                  ? '当前使用本地演示数据，可切换真实连接'
-                  : '结果自动保存至本机，可随时停止'}
-              </div>
-            )}
-          </form>
+            {assistant}
+          </div>
           {!embedded && <div className="search-tip">
             <div>
               <span>一点小提示</span>
@@ -601,7 +607,8 @@ export function Discover() {
             </button>
           </div>}
         </section>
-        <section className="results-panel">
+        <Results className="results-panel">
+          {firstSearch && <summary>已保存作品与任务记录</summary>}
           {!embedded && <div className="result-stats">
             <div>
               <span>
@@ -646,7 +653,7 @@ export function Discover() {
             <div className="results-heading">
               <div>
                 <h2>
-                  发现的作品 <span>{notes.length}</span>
+                  {scope==='job' && job ? job.keyword || '发现的作品' : '已保存作品'} <span>{notes.length} 篇</span>
                 </h2>
 
               </div>
@@ -684,8 +691,12 @@ export function Discover() {
                 </button>
               </div>
             </div>
+            <div className="library-filters">
             <label className="field-hint">作品范围 <select aria-label="作品范围" value={scope} onChange={e => {setScope(e.target.value as 'job' | 'library');setTopic('');setSelected([]);}}><option value="job">当前搜索任务</option><option value="library">当前平台全部已保存作品</option></select></label>
+            <label>采集主题 <select aria-label="采集主题" value={topic} onChange={e=>{setTopic(e.target.value);setSelected([]);}}><option value="">全部主题</option>{[...new Set(notes.flatMap(n=>[...topics.get(n.id)!]))].sort((a,b)=>a.localeCompare(b,'zh-CN')).map(t=><option key={t} value={t}>{t}</option>)}</select></label>
             <LibraryTools filter={libraryFilter} setFilter={setLibraryFilter} selected={selected}/>
+            </div>
+            <div className="library-view">
             <div className="results-toolbar">
               <div className="filter-tabs">
                 {[
@@ -720,7 +731,6 @@ export function Discover() {
                 </button>
               </div>
             </div>
-            <label>采集主题 <select aria-label="采集主题" value={topic} onChange={e=>{setTopic(e.target.value);setSelected([]);}}><option value="">全部主题</option>{[...new Set(notes.flatMap(n=>[...topics.get(n.id)!]))].sort((a,b)=>a.localeCompare(b,'zh-CN')).map(t=><option key={t} value={t}>{t}</option>)}</select></label>
             <div className="result-filters">
               <div className="input-with-icon">
                 <Search size={14} />
@@ -752,10 +762,9 @@ export function Discover() {
                 </select>
               </div>
             </div>
-            {resultSort === 'acquisition' && (
-              <p className="field-hint" style={{ padding: '0 16px' }}>
-                下方按本机已读评论的需求与时效重排；无评论样本时使用作品日期和评论数初筛，点赞量不决定客户意向。
-              </p>
+            </div>
+            {resultSort === 'acquisition' && shown.length>0 && (
+              <p className="field-hint sort-note">优先展示近期有需求的作品。未读取评论时，按作品日期和评论数初筛。</p>
             )}
             {!embedded && <div className="live-bar">
               <span>
@@ -859,7 +868,7 @@ export function Discover() {
               <JobLog job={job} />
             )}
           </div>
-        </section>
+        </Results>
       </div>
       {selected.length > 0 && (
         <div className="selection-bar">
@@ -893,8 +902,8 @@ export function Discover() {
           </button>
         </div>
       )}
-      <div className="batch-tools">
-        <button onClick={() => setSelected(shown.slice(0,100).map(n => n.id))} disabled={!shown.length}>
+      {shown.length>0 && view==='cards' && <div className="batch-tools">
+        <button onClick={() => setSelected(shown.slice(0,100).map(n => n.id))}>
           <Check size={14}/>选择当前作品（最多 100 条）
         </button>
         <button
@@ -908,7 +917,7 @@ export function Discover() {
           全选图文
         </button>
         <span>选中作品后批量操作</span>
-      </div>
+      </div>}
       {detail && (
         <Modal title="作品详情" onClose={() => setDetail(null)} wide>
           <div className="note-detail">

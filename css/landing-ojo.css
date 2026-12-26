@@ -1,6 +1,6 @@
 /* Harta · dawn print */
 :root {
-  --paper:#faf7ee;
+  --paper:#ffffff;
   --ink:#0b1937;
   --muted:#414e64;
   --pine:#1649bc;
@@ -104,18 +104,18 @@
 /* The ridge continues into the demo. The mountain print remains visible behind the reading area. */
 #intro {
   background:
-    linear-gradient(180deg,#e7f3ffef,#fff2deea 60%,#fff6e4db),
+    linear-gradient(180deg,#e7f3ffef,#ffffffea 60%,#ffffffdb),
     url('../images/landing-leads.webp') center / cover;
 }
 #try-harta {
   scroll-margin-top:0;padding:clamp(40px,4vw,76px) 0;
-  --ink:#fff9ee;--muted:#dae5fa;--pine:#ffb37a;--line:#f7f5ff4a;
+  --ink:#ffffff;--muted:#dae5fa;--pine:#ffb37a;--line:#f7f5ff4a;
   color:var(--ink);background:linear-gradient(115deg,#041637ed,#0e2549d9),url('../images/landing-leads.webp') 50% 78%/cover;
 }
 .demo-inner {max-width:1280px}
 #try-harta select {color-scheme:dark}
 #try-harta [data-comment]::after {color:inherit}
-#try-harta [data-next] {background:#fff2dc;color:#0b1937}
+#try-harta [data-next] {background:#ffffff;color:#0b1937}
 #try-harta [data-next]:hover {background:var(--pine)}
 #try-harta :focus-visible {outline-color:#ffb37a}
 .example-head {border-bottom:1px solid var(--line)}
@@ -150,7 +150,7 @@
 .story-art {filter:grayscale(1) contrast(1.15);mix-blend-mode:screen}
 .story-visual {background:#153e9a}
 .story-reverse .story-visual {background:#ee5427}
-.path .story .story-visual::after {background:linear-gradient(0deg,transparent,#faf7eef5 122px,#faf7eef7)}
+.path .story .story-visual::after {background:linear-gradient(0deg,transparent,#fffffff5 122px,#fffffff7)}
 .workflow {border-top:1px solid var(--line)}
 .steps {gap:clamp(18px,2vw,42px)}
 .steps article {border-color:var(--line)}
@@ -168,10 +168,10 @@
 .final-cta h2 {grid-column:1;grid-row:2;margin:0}
 .final-cta h2 br {display:none}
 .final-cta .primary {grid-column:2;grid-row:1;justify-self:center;background:var(--paper);color:var(--ink)}
-.final-cta .primary:hover {background:#ffdbaf}
+.final-cta .primary:hover {background:#e5eefb}
 .final-cta .eyebrow,.final-cta .caption-2 {color:var(--paper)}
 .footer {padding-block:22px;gap:12px 24px;color:var(--ink)}
-.login-screen {background:linear-gradient(100deg,#faf7eeeb 10%,#faf7eec7 40%,transparent 78%),url('../images/ojo-dawn.webp') center/cover}
+.login-screen {background:linear-gradient(100deg,#ffffffeb 10%,#ffffffc7 40%,transparent 78%),url('../images/ojo-dawn.webp') center/cover}
 @media(max-width:1100px){
   #paths,.workflow,.faq {grid-template-columns:1fr 2.1fr;gap:3vw}
   .workflow .steps {grid-template-columns:1fr}
@@ -188,7 +188,7 @@
   .hero h1 {font-size:5.85vw;margin-top:1.3rem}
   .hero-description {margin-top:18px}
   .hero-actions .primary {padding:.8em 1.35em}
-  .login-screen {background-image:linear-gradient(#faf7eeb5,#faf7eefc 62%,#faf7eed4),url('../images/ojo-dawn.webp')}
+  .login-screen {background-image:linear-gradient(#ffffffb5,#fffffffc 62%,#ffffffd4),url('../images/ojo-dawn.webp')}
 }
 @media(max-width:760px){
   :root {--gutter:6vw}

@@ -11,7 +11,7 @@ import {writeWorkspace,readWorkspace} from '../lib/workspace.mjs';
 import {chromium} from 'playwright-core';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'harta-review-ui-'));
-const output=path.join(root,'output/axon-ui');fs.mkdirSync(output,{recursive:true});
+const output=process.env.HARTA_PROOF_DIR||path.join(root,'output/axon-ui');fs.mkdirSync(output,{recursive:true});
 let server,browser,page;
 try{
   for(const item of ['index.html','login.html','register.html','css','js','images','vendor'])fs.cpSync(path.join(root,item),path.join(dir,item),{recursive:true});
@@ -19,7 +19,8 @@ try{
   const listener=net.createServer();listener.listen(0,'127.0.0.1');await once(listener,'listening');const port=listener.address().port;await new Promise(resolve=>listener.close(resolve));const origin=`http://127.0.0.1:${port}`;
   server=spawn(process.execPath,[path.join(root,'server.mjs')],{cwd:dir,env:{...process.env,PORT:String(port),HARTA_SETUP_PASSWORD:'isolated-review-password',HARTA_PUBLIC_ORIGIN:'',HARTA_TRUST_PROXY:''},stdio:['ignore','pipe','pipe']});await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('Test server exited');})]);
   const chrome=process.env.HARTA_E2E_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  browser=await chromium.launch({headless:true,...(fs.existsSync(chrome)?{executablePath:chrome}:{})});const context=await browser.newContext({extraHTTPHeaders:{origin},viewport:{width:1440,height:1000},reducedMotion:'reduce'});page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  browser=await chromium.launch({headless:true,...(fs.existsSync(chrome)?{executablePath:chrome}:{})});const context=await browser.newContext({timezoneId:'Asia/Shanghai',extraHTTPHeaders:{origin},viewport:{width:1440,height:1000},reducedMotion:'reduce'});page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.route('https://**/*',route=>route.abort());
   const post=async(url,data)=>{const r=await context.request.post(origin+url,{data});assert.ok(r.ok(),await r.text());return r.json();};
   const workspace=async()=>{const r=await context.request.get(origin+'/api/acquisition');return (await r.json()).workspace;};
   await post('/api/login',{email:'66445039@qq.com',password:'isolated-review-password'});
@@ -39,6 +40,12 @@ try{
   }
   process.chdir(dir);const evidenceSpace=readWorkspace('66445039@qq.com'),reviewCustomer=evidenceSpace.customers.find(c=>c.id==='c1'),tagged=reviewCustomer.accountReviewOutcomes.find(r=>r.content.title==='高流量作品');tagged.contentJob='divert';tagged.creatorPack={id:'confirmed-play',name:'人工确认打法',version:1,attribution:'user-confirmed'};writeWorkspace('66445039@qq.com',evidenceSpace);process.chdir(previous);
   await page.goto(origin,{waitUntil:'domcontentloaded'});await page.locator('#cm-workbench h1').waitFor();await page.locator('[data-nav=content-home]').click();await page.getByRole('tab',{name:'获客分析',exact:true}).click();
+  const gap=page.getByRole('region',{name:'复盘待核实'});
+  await gap.getByText(/待补.*归因订单数/).waitFor();
+  await gap.getByRole('button',{name:'补录这篇效果'}).click();
+  const target=page.locator('[data-cm-form=owned-outcome] [name=start]:focus');
+  assert.equal(await target.count(),1,'补录直接定位到对应作品的统计表单');
+  await target.locator('xpath=ancestor::details[1]/summary').click();
   const audience=page.locator(`[data-cm-detail="c1:audience-${accountId}"]`);await audience.locator('summary').click();const audienceForm=audience.locator('[data-cm-form=account-audience]');await audienceForm.locator('[name=followers]').fill('100');await audienceForm.locator('[name=observedAt]').fill('2026-01-01');await audienceForm.locator('[name=source]').fill('后台记录');await page.locator('.account-audience').screenshot({path:path.join(output,'account-audience.png')});await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'账号粉丝手机布局不能横向溢出');await page.setViewportSize({width:1440,height:1000});
   let releaseAudience,requestedAudience;const audienceGate=new Promise(resolve=>releaseAudience=resolve),audienceStarted=new Promise(resolve=>requestedAudience=resolve);await page.route('**/api/account-audience',async route=>{requestedAudience();await audienceGate;await route.continue();},{times:1});const firstAudience=page.waitForResponse(r=>r.url().endsWith('/api/account-audience'));await audienceForm.getByRole('button',{name:'保存粉丝快照'}).click();await audienceStarted;await audienceForm.locator('[name=followers]').fill('120');releaseAudience();assert.equal((await firstAudience).status(),200);assert.equal(await audienceForm.locator('[name=followers]').inputValue(),'120');assert.equal(await audienceForm.locator('[name=baseRevision]').inputValue(),'1');
   await audienceForm.locator('[name=observedAt]').fill('2026-01-08');const secondAudience=page.waitForResponse(r=>r.url().endsWith('/api/account-audience'));await audienceForm.getByRole('button',{name:'保存粉丝快照'}).click();assert.equal((await secondAudience).status(),200);await page.getByText('相对 2026-01-01 的记录 +20；日期与来源由用户核对，不归因到单篇作品。').waitFor();assert.deepEqual((await workspace()).customers[0].accountAudience.map(r=>r.followers),[100,120]);await page.reload();await page.locator('#cm-workbench h1').waitFor();await page.locator('[data-nav=content-home]').click();await page.getByRole('tab',{name:'获客分析',exact:true}).click();await page.getByText('相对 2026-01-01 的记录 +20；日期与来源由用户核对，不归因到单篇作品。').waitFor();
@@ -126,6 +133,31 @@ try{
   assert.equal(await review.locator('article.review-period').count(),0);
   await review.getByRole('button',{name:'导入作品效果',exact:true}).click();
   assert.equal(await review.locator('[data-cm-detail="c1:owned-csv"]').getAttribute('open'),'');
+  for(const [id,title,views,qualifiedLeads] of [[3,'柜门卡住先量哪一处',800,4],[4,'厨房多出多少收纳空间',1500,0]]){
+    await post('/api/owned-publication',{customerId:'c1',accountId,title,goal:'leads',url:'https://www.douyin.com/video/1234500'+id,publishedAt:'2026-01-09T12:00:00Z',confirmed:true});
+    const pub=(await workspace()).acquisition.publications.find(p=>p.content.title===title);
+    await post('/api/owned-publication-outcome',{...contextFields,customerId:'c1',publicationId:pub.id,start:'2026-01-09',end:'2026-01-15',
+      source:'隔离后台样本',criteria:'按联系人去重',metrics:{views,qualifiedLeads,...(id===3?{cost:0}:{})}});
+  }
+  await page.setViewportSize({width:1440,height:1000});
+  await page.reload();await page.locator('#cm-workbench h1').waitFor();
+  await page.locator('[data-nav=account-review]').click();
+  const decision=page.getByRole('region',{name:'作品对照与下一步'});
+  const chart=decision.locator('[data-measure]:visible');
+  await chart.getByText('4 人',{exact:true}).waitFor();
+  assert.match(await chart.innerText(),/制作成本 0 元/);
+  assert.match(await chart.innerText(),/制作成本 未记/);
+  await decision.getByRole('heading',{name:'播放和有效客资的领先作品不同'}).waitFor();
+  await decision.screenshot({path:path.join(output,'account-decision.png')});
+  await decision.getByRole('button',{name:'阅读 / 播放'}).press('Enter');
+  await chart.getByText('1,500 次',{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await decision.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+  await decision.screenshot({path:path.join(output,'account-decision-mobile.png')});
+  await decision.getByRole('button',{name:'编辑下次试验'}).click();
+  const draft=review.locator('[data-cm-form=account-review-memory] [name=text]:focus');
+  assert.equal(await draft.inputValue(),await decision.locator('aside p').innerText());
+  assert.equal((await workspace()).customers[0].creatorMemories.length,1,'顶部试验只填写草稿，不自动采用');
   assert.deepEqual(errors,[]);console.log('PASS: audience snapshots and concurrent edits, review-window filtering, distinct reach/lead suggestions, explicit adoption, stale evidence and memory invalidation, order CSV preview, refund reconciliation and mobile goal comparisons');
 }catch(error){console.error(error.message);if(page)await page.screenshot({path:path.join(output,'review-failure.png'),fullPage:true}).catch(()=>{});throw error;}
 finally{server?.kill('SIGTERM');await browser?.close();fs.rmSync(dir,{recursive:true,force:true});}

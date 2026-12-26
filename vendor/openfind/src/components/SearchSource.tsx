@@ -28,8 +28,8 @@ export function SearchSource({platform, issue}:{platform:Platform; issue:string}
   return <div className="source-recovery">
     {issue && <>
       <span role="status">{platformNames[platform]} · {issue}</span>
-      <button className="btn" type="button" onClick={()=>setOpen(true)}>配置数据源</button>
-      {embedded && <button className="btn" type="button" onClick={()=>
+      <button className={embedded?'btn':'btn primary'} type="button" onClick={()=>setOpen(true)}>配置数据源</button>
+      {embedded && <button className="btn primary" type="button" onClick={()=>
         parent.postMessage({type:'harta-acquisition-native',view:'import',customerId},location.origin)
       }>导入已有需求</button>}
     </>}

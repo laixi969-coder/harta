@@ -1,0 +1,182 @@
+/* Keep the working question visible beside both the draft and the brief. */
+#cm-content-home .creation-start,
+#cm-content-scope .creation-brief-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  gap: 0;
+  padding: 0;
+  min-width: 0;
+  background: var(--bg);
+}
+#cm-content-home .creation-start {
+  margin: 0 0 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: clip;
+}
+#cm-content-home .creation-start > .cm-form,
+#cm-content-scope .creation-brief-grid > .cm-form {
+  min-width: 0;
+  margin: 0;
+  padding: clamp(18px, 2.3vw, 32px);
+  align-content: center;
+  gap: 14px;
+}
+#cm-content-home .creation-start > .cm-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+#cm-content-home .creation-start label {
+  margin: 0;
+  color: var(--ink-1);
+  font: 600 18px/1.45 var(--font-ui);
+}
+#cm-content-home .creation-start textarea {
+  min-height: 72px;
+  margin: 0;
+  font: 400 16px/1.5 var(--font-ui);
+}
+#cm-content-home .creation-start .studio-creation-entries {
+  gap: 10px;
+  margin: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#cm-content-home .creation-start .studio-entry {
+  min-width: 0;
+  gap: 8px;
+  min-height: 64px;
+  padding: 10px 12px;
+  box-shadow: none;
+}
+#cm-content-home .creation-start .studio-entry strong { font-size: 14px; font-weight: 600; }
+#cm-content-home .creation-start .studio-entry small { font-size: 12px; color: var(--ink-2); }
+#cm-content-home .creation-start .studio-entry-icon { display: none; }
+.creation-questions button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 6px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink-2);
+  font: 400 13px/1.5 var(--font-ui);
+}
+.creation-questions strong {
+  font-weight: 500;
+  font-size: 15px;
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+.creation-questions button:hover, .creation-questions button:focus-visible { background: var(--accent-soft); }
+.creation-preview {
+  display: grid;
+  min-width: 0;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: radial-gradient(var(--rule) .7px, transparent .9px) 0 0 / 14px 14px var(--zone);
+}
+.creation-sheet {
+  display: grid;
+  align-content: center;
+  gap: 14px;
+  width: min(100%, 380px);
+  padding: 20px 24px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  box-shadow: var(--paper-shadow);
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+.creation-byline {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink-2);
+  font: 500 13px/1.5 var(--font-ui);
+}
+.creation-byline:first-child { padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
+.creation-byline:first-child span:last-child { flex: none; }
+.creation-sheet [data-preview-heading],
+.creation-sheet [data-preview-body] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.creation-sheet [data-preview-heading] {
+  font: 650 clamp(21px, 2vw, 29px)/1.35 var(--font-display);
+  text-wrap: balance;
+}
+.cm-root .creation-sheet [data-preview-body] {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.creation-sheet [data-preview-body]:empty, .creation-preview [hidden] { display: none; }
+#cm-content-scope .creation-preview { align-content: start; }
+.creation-sheet dl { margin: 0; border-top: 1px solid var(--rule); }
+.creation-sheet dt { margin-top: 12px; font-size: 13px; color: var(--ink-3); }
+.creation-sheet dd { margin: 4px 0 0; font-size: 15px; line-height: 1.6; color: var(--ink-1); }
+#cm-content-scope .creation-brief-grid > .cm-form > details { border-radius: 0; }
+#cm-content-scope .creation-sheet { position: sticky; top: 84px; }
+@media (max-width: 860px) {
+  #cm-content-home .creation-start,
+  #cm-content-scope .creation-brief-grid { grid-template-columns: minmax(0, 1fr); }
+  #cm-content-home .creation-preview { grid-row: 2; }
+  .creation-preview { padding: 16px; }
+  .creation-sheet { width: 100%; padding: 16px; gap: 10px; }
+  #cm-content-home .creation-start > .cm-form,
+  #cm-content-scope .creation-brief-grid > .cm-form { padding: 16px; gap: 12px; }
+}
+@media (max-width: 540px) {
+  #cm-content-home .creation-start .studio-creation-entries { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  #cm-content-home .creation-start .studio-entry { padding-block: 8px; min-height: 44px; }
+  #cm-content-home .creation-start .studio-entry small { display: none; }
+  .creation-questions button { gap: 8px; }
+}
+#cm-content-home .creation-question-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+#cm-content-home .creation-question-head button {
+  flex: none;
+  border: 0;
+  color: var(--accent-ink);
+  background: transparent;
+  font: 500 14px/1.45 var(--font-ui);
+  cursor: pointer;
+  padding: 8px 4px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.creation-sheet img { max-height: 160px; max-width: 100%; justify-self: center; }
+#cm-content-scope .creation-brief-grid > .cm-form {
+  grid-template-columns: minmax(0,1fr);
+  gap: 10px;
+}
+#cm-content-scope .creation-brief-grid > .cm-form > details { margin: 0; padding: 0; border: 0; border-top: 1px solid var(--border); box-shadow: none; }
+#cm-content-scope .creation-brief-grid > .cm-form > details > summary { padding: 10px 0; min-height: 44px; }
+#cm-content-scope .creation-brief > details { scroll-margin-top: 76px; }
+@media(min-width: 980px) {
+  #cm-content-home:has(.creation-tools:not([hidden])) {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr);
+    column-gap: 16px;
+  }
+  #cm-content-home > .cm-heading, #cm-content-home > .cm-content-tab-panel { grid-column: 1/-1; }
+  #cm-content-home > .creation-tools { grid-column: 2; grid-row: 2; align-self: center; }
+  #cm-content-home > .cm-content-tabs { grid-column: 1; grid-row: 2; align-self: start; margin-bottom: 16px; }
+  #cm-content-home .cm-content-toolbar { justify-content: end; align-items: center; }
+  #cm-content-home .creation-start > .cm-form { padding-block: 20px; gap: 10px; }
+}

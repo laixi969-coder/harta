@@ -7,8 +7,6 @@ export function installResponsiveNavigation() {
   const dialog = document.getElementById('harta-navigation');
   const media = window.matchMedia('(max-width: 860px)');
   const shortcuts=document.querySelector('.hub-shortcuts');
-  const account=document.querySelector('.main > .topbar');
-  const accountAnchor=account.nextElementSibling;
   const primary=rail.querySelector('.studio-primary-nav');
   const parent=primary.parentElement;
   const shortNames={workbench:'今日',prospecting:'找客','content-home':'内容',conversations:'客户','account-review':'分析'};
@@ -25,11 +23,9 @@ export function installResponsiveNavigation() {
   const layout = () => {
     close();
     if (media.matches) {
-      rail.append(account);
       dialog.append(rail);
     } else {
       shell.prepend(rail);
-      accountAnchor.before(account);
     }
   };
   toggle.addEventListener('click', () => {

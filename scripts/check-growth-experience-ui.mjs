@@ -151,7 +151,7 @@ async function journey([name,engine,device],origin) {
     const search=page.frameLocator('#cm-openfind iframe');
     await search.getByPlaceholder('输入行业、产品或话题').waitFor();
     assert.equal(await el('.cm-acquisition-flow button:visible').count(),3);
-    await search.getByText('建议词 · 待验证').waitFor();
+    await search.getByLabel('业务建议词').waitFor();
     await click(search.getByRole('button',{name:'换拉篮',exact:true}));
     assert.equal(await search.getByPlaceholder('输入行业、产品或话题').inputValue(),'换拉篮');
     await shot('search');
@@ -179,9 +179,10 @@ async function journey([name,engine,device],origin) {
     ]}});
     assert.equal(response.status(),200);
     await page.goto(origin);
-    await el('.studio-demand').waitFor();
+    await el('.today-row[data-kind=verify]').waitFor();
     await shot('overview');
-    await click('.studio-demand [data-cm=pending-needs]');
+    await click('.today-row[data-kind=verify]');
+    await click('.today-detail [data-cm=pending-needs]');
     if(!await el('#cm-opportunities [data-candidate] [data-cm=raw-signal]').isVisible())await click('#cm-opportunities .hub-context > summary');
     await click('#cm-opportunities [data-candidate] [data-cm=raw-signal]');
     const signal=el('article[data-demand-id]');
@@ -226,7 +227,8 @@ async function journey([name,engine,device],origin) {
     assert.ok(final.customers[0].firstResults.startedAt);
     assert.equal(final.customers[0].firstResults.reviewedAt,undefined);
     assert.equal(final.customers[0].firstResults.draftAt,undefined);
-    await click('.studio-action-strip [data-cm=pending-needs]');
+    if(await el('.today-list').isVisible())await click('.today-row[data-kind=verify]');
+    await click('.today-detail [data-cm=pending-needs]');
     if(!await el('#cm-opportunities [data-candidate] [data-cm=raw-signal]').isVisible())await click('#cm-opportunities .hub-context > summary');
     await click('#cm-opportunities [data-candidate] [data-cm=raw-signal]');
     const verify=signal.locator('[data-review-demand]');

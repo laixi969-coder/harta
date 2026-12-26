@@ -132,6 +132,7 @@ try {
   // selected account/channel and respect edits made while the response waits.
   await api('inquiry',{customerId:'c1',leadId:lead.id,platform:'抖音',authorId:lead.authorId,authorName:lead.authorName,accountId:acc.id,channel:'私信',text:'这是没有购买需求关联的直接咨询',evidence:'隔离验收夹具',receivedAt:'2026-01-03T10:30:00Z'});
   await page.reload();await page.locator('#cm-workbench h1').waitFor();
+  await page.locator('.today-row').filter({hasText:'这是没有购买需求关联的直接咨询'}).click();
   await page.locator(`#cm-workbench [data-cm=open-contact-history][data-id="${lead.id}"]`).first().click();
   await page.locator('#cm-conversations .hub-contact').getByText('这是没有购买需求关联的直接咨询').waitFor();
   await page.getByRole('button',{name:'起草咨询回复',exact:true}).click();

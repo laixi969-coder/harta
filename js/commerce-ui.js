@@ -1,5 +1,6 @@
 import { beforePublication, reviewContextText } from './outcome-context.js';
 import {businessScopeFor,inferBusinessScope,demandScopeMatcher} from './demand-scope.js';
+import {todayInbox} from './today-inbox.js';
 import {customerHub} from './customer-hub.js';
 import {opportunities as opportunityQueue} from './opportunity-queue.js';
 import {acquisitionReport} from './acquisition-report.js';
@@ -12,11 +13,13 @@ import { LEVEL, gradeLabel, qualificationDirectory } from './lead-qualification.
 import { closingGradesView, qualificationHistory, qualificationSettings, qualificationView, syncQualificationSource } from './lead-qualification-ui.js';
 import {LEAD_INTENTS,suggestedLeadIntents,leadIntentEventLabel} from './lead-intent.js';
 import {refreshWechatState,wechatConnectionsView,wechatArticlesView,initWechatUI} from './wechat-ui.js';
-import { studioAcquisitionOverview, studioCreationEntrances } from './studio-overview.js';
+import { creationHome, creationPreview, reviewedAngles, syncCreationPreview } from './creation-home.js';
+import { studioAcquisitionOverview } from './studio-overview.js';
 import { CREATION_ENTRIES, DISTRIBUTION_INTENTS, creationIntentLabel } from './creation-intent.js';
 import {officialObservations} from './official-observations.js';
 import {orderReviewPanel,handleOrderReview,clearOrderPreview} from './order-review-ui.js';
-import { accountReviewSuggestions, reviewExperiment } from './account-review-suggestions.js';
+import { reviewExperiment } from './account-review-suggestions.js';
+import { reviewDecision, reviewDecisionPanel, reviewEvidence } from './account-review-decision.js';
 import { filterReviewWindows } from './account-review-window.js';
 import { isRealEvidence, isResearchComment } from './evidence-kind.js';
 import { verifiedLeadSignal } from './contact-boundaries.js';
@@ -84,7 +87,7 @@ const panel=(key,title,body)=>`<details class="cm-panel" data-cm-detail="${esc(`
 const qualificationUI={esc,panel,form,select,area,field,submit,stamp,anchor,button};
 export function preserveCommerceDrafts(){stash();}
 function stash(){document.querySelectorAll('[data-cm-form]').forEach(f=>{if(!f.getClientRects().length)return;const values={};for(const el of f.elements)if(el.name&&el.type!=='password')values[el.name]=el.type==='checkbox'?el.checked:el.type==='file'?null:el.value;const checks=[...f.querySelectorAll('input[type=checkbox]')].map(el=>[el.name,el.value,el.checked]);drafts.set(f.dataset.key,{values,checks});});document.querySelectorAll('[data-cm-detail]').forEach(d=>{if(d.open)openDetails.add(d.dataset.cmDetail);else openDetails.delete(d.dataset.cmDetail);});}
-function restore(){document.querySelectorAll('[data-cm-form]').forEach(f=>{const d=drafts.get(f.dataset.key);if(!d)return;const currentBasis=f.elements.basis?.value,currentRevision=f.elements.baseRevision?.value;for(const el of f.elements)if(el.name&&el.type!=='file'&&el.type!=='checkbox'&&Object.hasOwn(d.values,el.name))el.value=d.values[el.name];if(f.dataset.cmForm==='account-review-memory'&&!String(d.values.text||'').trim())f.elements.basis.value=currentBasis;if(f.dataset.cmForm==='account-audience'&&['followers','observedAt','source'].every(k=>!String(d.values[k]||'').trim()))f.elements.baseRevision.value=currentRevision;if(f.dataset.cmForm==='sales-document'){const selected=f.querySelector('[name=productId]').value;f.querySelector('[name=skuId]').innerHTML=opts([['','产品所有规格通用'],...rows('skus').filter(s=>s.productId===selected).map(s=>[s.id,s.name])],d.values.skuId||'');}for(const [name,value,checked]of d.checks){const el=[...f.elements].find(e=>e.name===name&&e.value===value&&e.type==='checkbox');if(el)el.checked=checked;}});document.querySelectorAll('[data-cm-detail]').forEach(d=>d.open=openDetails.has(d.dataset.cmDetail));document.querySelectorAll('[data-cm-form=generate]').forEach(syncCreationForm);document.querySelectorAll('[data-cm-form=qualify-lead]').forEach(syncQualificationSource);}
+function restore(){document.querySelectorAll('[data-cm-form]').forEach(f=>{const d=drafts.get(f.dataset.key);if(!d)return;const currentBasis=f.elements.basis?.value,currentRevision=f.elements.baseRevision?.value;for(const el of f.elements)if(el.name&&el.type!=='file'&&el.type!=='checkbox'&&Object.hasOwn(d.values,el.name))el.value=d.values[el.name];if(f.dataset.cmForm==='account-review-memory'&&!String(d.values.text||'').trim())f.elements.basis.value=currentBasis;if(f.dataset.cmForm==='account-audience'&&['followers','observedAt','source'].every(k=>!String(d.values[k]||'').trim()))f.elements.baseRevision.value=currentRevision;if(f.dataset.cmForm==='sales-document'){const selected=f.querySelector('[name=productId]').value;f.querySelector('[name=skuId]').innerHTML=opts([['','产品所有规格通用'],...rows('skus').filter(s=>s.productId===selected).map(s=>[s.id,s.name])],d.values.skuId||'');}for(const [name,value,checked]of d.checks){const el=[...f.elements].find(e=>e.name===name&&e.value===value&&e.type==='checkbox');if(el)el.checked=checked;}});document.querySelectorAll('[data-cm-detail]').forEach(d=>d.open=openDetails.has(d.dataset.cmDetail));document.querySelectorAll('[data-cm-form=generate]').forEach(syncCreationForm);syncCreationPreview(document.querySelector('[data-cm-form=creation-start]'),customer());document.querySelectorAll('[data-cm-form=qualify-lead]').forEach(syncQualificationSource);}
 const picker=()=>`<label class="cm-business">业务<select data-cm-business>${opts(ws().customers.map(c=>[c.id,c.name]),businessId)}</select></label>`;
 const heading=(title,subtitle)=>`<header class="cm-heading"><div><h1>${esc(title)}</h1>${subtitle?`<p>${esc(subtitle)}</p>`:''}</div>${picker()}</header>`;
 function scopeFields(value={},forNeed=false){
@@ -96,6 +99,7 @@ function businessForm(){return panel('business-new','添加业务',form('busines
 export function setContentWorkspaceTab(tab){contentTabs.set(ctx?.getBusiness?.()||businessId,tab);}
 export function contentWorkspaceTab(){return contentTabs.get(ctx?.getBusiness?.()||businessId)||'library';}
 const hub=customerHub({esc,form,button,field,select,area,submit,panel,stamp,anchor});
+const inbox=todayInbox({esc,button,form,field,submit,stamp,hub,anonymousTopicForm});
 function businessScopePanel(){
   const scope=businessScopeFor(data(),customer());
   const saved=rows('businessScopes')[0];
@@ -128,20 +132,20 @@ function weeklySummary(c){
   const r=acquisitionReport(data(),c.id);
   return `<button type="button" class="hub-summary" data-cm="review-home" title="查看获客分析">近 7 天 <span>首次有效 <b>${r.total}</b></span><span>成交 <b>${r.won}</b></span><span aria-hidden="true">›</span></button>`;
 }
-function today(queue){
+function today(queue,directory,incoming){
   const now=new Date(), pending=queue.ready.length;
   const actions=businessActions(data(),businessId,now.getTime(),pending),results=businessResults(data(),businessId,pending);
   const c=customer(), next=nextAction(c,data(),ws().contentStates || {},now,actions), packs=[...(c.drops||[]),...(c.packs||[])];
   const empty=!packs.some(isRealEvidence) && !c.demandTopics?.length && !c.topicBoard?.length &&
     !['works','signals','leads','publications'].some(key=>rows(key).some(isRealEvidence));
-  const mainAction=button(next.action,next.messageId?'查看来信':next.label,next.action==='pending-needs'?queue.ready[0]?.id:next.id,true,next.messageId);
+  const tray=inbox.render(c,data(),queue.ready,incoming,directory);
+  const inTray=action=>action.action==='pending-needs'||Boolean(action.messageId);
   const start=empty?`<section class="first-tasks" aria-label="开始经营">
     <div><h2>主动找客</h2>${button('go-prospecting','找第一条需求','',true)}${button('import-needs','导入已有需求')}</div>
     <div><h2>内容获客</h2>${button('content','做第一篇内容','',true)}${button('creation-options','查看创作方式')}</div>
-  </section>`:next.action==='go-content-home'?'':`<section class="cm-next studio-action-strip"><div><h2>${esc(next.action==='pending-needs'?pending+' 条需求待核实':next.title)}</h2>${next.note?`<p>${esc(next.note)}</p>`:''}</div>${mainAction}</section>`;
-  const followups=actions.filter(a=>a.action!=='pending-needs'&&
-    !(a.label==='待回复'&&a.action===next.action&&a.id===next.id&&a.messageId===next.messageId));
-  return heading('今日','')+start+(empty?'':weeklySummary(c)+studioAcquisitionOverview(c,data(),ws().contentStates,queue.ready,results))+`
+  </section>`:inTray(next)||next.action==='go-content-home'?'':`<section class="cm-next studio-action-strip"><div><h2>${esc(next.title)}</h2>${next.note?`<p>${esc(next.note)}</p>`:''}</div>${button(next.action,next.label,next.id,true)}</section>`;
+  const followups=actions.filter(a=>!inTray(a)&&!(a.id===next.id&&a.action===next.action));
+  return heading('今日','')+start+tray+(empty?'':weeklySummary(c)+studioAcquisitionOverview(c,data(),ws().contentStates,queue.ready,results))+`
     ${followups.length?followupQueue(followups):''}
     <details class="cm-panel" data-cm-detail="${businessId}:all-results"><summary>全部业务结果</summary>${resultCards(results)}</details>
     ${packs.some(p=>p.productReview?.required)?`<section class="cm-panel"><h2>资料更新后，核对待用内容</h2>${packs.filter(p=>p.productReview?.required).map(p=>`<article class="cm-row"><strong>${esc(p.title||'内容批次')}</strong>${button('open-pack','核对内容',p.id)}</article>`).join('')}</section>`:''}
@@ -162,10 +166,9 @@ function contentHome(){
     <button type="button" class="btn ghost" data-acq-page="studio">作品草稿</button></div>
     <details class="hub-tools" data-cm-detail="${esc(businessId)}:creation-options"><summary>创作设置</summary>
       <div class="acts">${button('creator-profile','创作者资料')}${button('contact-entry','文案联系方式')}${button('creation-standards','创作标准')}</div>
-      ${studioCreationEntrances()}
     </details></div></div>
     <div class="cm-content-tabs" role="tablist" aria-label="内容工作区">${tabs.map(([id,label])=>`<button type="button" id="content-tab-${id}" role="tab" data-cm="content-tab" data-content-tab="${id}" data-id="${id}" aria-selected="${activeTab===id}" aria-controls="content-panel-${id}" tabindex="${activeTab===id?'0':'-1'}">${label}</button>`).join('')}</div>
-    ${tabPanel('library',`<section class="cm-panel cm-content-library" id="content-library" tabindex="-1"><h2>内容库</h2>${packPage.items.map(p=>`<article class="cm-row"><div><strong>${esc(p.title||'内容批次')}</strong><p>${esc(p.date||p.createdAt||'')} · ${esc((p.battlefields||[]).join('、'))}</p>${creationIntentLabel(p.origin)?`<p class="meta">创作用途：${esc(creationIntentLabel(p.origin))}</p>`:''}</div>${button('open-pack','查看与制作',p.id)}</article>`).join('')||'<p class="cm-library-empty">暂无作品。</p>'}${packPage.pages>1?`<p role="status">共 ${packPage.total} 个批次 · 第 ${packPage.page+1} / ${packPage.pages} 页</p>`:''}<div class="acts">${packPage.page>0?button('content-pack-page','上一页',String(packPage.page-1)):''}${packPage.page+1<packPage.pages?button('content-pack-page','下一页',String(packPage.page+1)):''}</div></section>
+    ${tabPanel('library',`${creationHome(c,form)}<section class="cm-panel cm-content-library" id="content-library" tabindex="-1"><h2>内容库</h2>${packPage.items.map(p=>`<article class="cm-row"><div><strong>${esc(p.title||'内容批次')}</strong><p>${esc(p.date||p.createdAt||'')} · ${esc((p.battlefields||[]).join('、'))}</p>${creationIntentLabel(p.origin)?`<p class="meta">创作用途：${esc(creationIntentLabel(p.origin))}</p>`:''}</div>${button('open-pack','查看与制作',p.id)}</article>`).join('')||'<p class="cm-library-empty">暂无作品。</p>'}${packPage.pages>1?`<p role="status">共 ${packPage.total} 个批次 · 第 ${packPage.page+1} / ${packPage.pages} 页</p>`:''}<div class="acts">${packPage.page>0?button('content-pack-page','上一页',String(packPage.page-1)):''}${packPage.page+1<packPage.pages?button('content-pack-page','下一页',String(packPage.page+1)):''}</div></section>
 <details class="cm-panel" id="content-production" tabindex="-1" data-cm-detail="${esc(`${businessId}:production-create`)}"><summary>新建脚本或直播场次 / 公众号长文</summary>${form('production-create',`${field('title','主题（公众号最多64字，其他平台最多20字）','',true,'text',64)}${select('platform','平台',['小红书','抖音','视频号','公众号'])}${submit('新建并打开')}`)}</details>
 ${panel('quick-cover','从封面文字开始',form('quick-cover',`${field('coverLine','封面文字（最多28字）','',true,'text',56)}${select('platform','平台',['小红书','抖音','视频号','公众号'])}<p class="meta">新建未发布的制作稿，封面文字完整保留。</p>${submit('新建封面')}`))}
 ${wechatArticlesView(businessId,rows('works'))}
@@ -205,10 +208,13 @@ function ownAccountReview(c){
   const publications=rows('publications').filter(p=>isRealEvidence(p)&&p.origin==='manual_external' && p.status==='published').sort((a,b)=>String(b.publishedAt).localeCompare(String(a.publishedAt)));
   const focus=reviewGoals.get(c.id)||'',allComparisons=comparableOutcomes(c);
   const comparisons=focus?comparableOutcomes(c,focus):allComparisons, reviewWindow=reviewWindows.get(c.id)||'all', visibleComparisons=filterReviewWindows(comparisons,reviewWindow);
+  const evidence=reviewEvidence(c,rows('publications'));
+  const selection=g=>JSON.stringify({accountId:g.accountId,platform:g.platform,start:g.start,end:g.end,seriesId:g.seriesId||'',filterGoal:g.filterGoal||''});
+  const decision=reviewDecision(evidence,visibleComparisons,focus,reviewWindow,rows('acquisitionSpend'));
   const memoryCard=g=>{
-    const selection={accountId:g.accountId,platform:g.platform,start:g.start,end:g.end,seriesId:g.seriesId||'',filterGoal:g.filterGoal||''},id=JSON.stringify(selection);
+    const id=selection(g);
     const canSave=g.rows.length<=200 && g.rows.every(r=>r.outcomeId);
-    const suggestions=accountReviewSuggestions(g),trial=reviewExperiment(g,suggestions);
+    const suggestions=evidence.suggestions(g),trial=reviewExperiment(g,suggestions);
     const metric=GROWTH_GOALS[g.filterGoal||g.rows[0]?.goal]?.metric;
     const experiment=trial ? `<div class="review-experiment"><strong>下一次试什么 · ${esc(trial.label)}</strong><p>${esc(trial.hypothesis)}</p>${canSave?button('plan-experiment','编辑这条假设',trial.id):''}</div>`
       : metric ? `<p class="meta">同目标、同形式和同产品的两篇作品，需核实相同的自然或付费来源，补齐同口径的${esc(METRICS[metric])}。</p>` : '';
@@ -237,16 +243,17 @@ function ownAccountReview(c){
   const allPublished=rows('publications').filter(p=>p.status==='published'&&isRealEvidence(p));
   const firstAction=!accounts.length?['owned-account','登记第一个发布账号']:!allPublished.length?['owned-import','登记第一篇作品']:['owned-csv','导入作品效果'];
   const periodFilter=`<label>发布目标<select data-review-goal>${opts([['','全部目标'],...Object.entries(GROWTH_GOALS).map(([key,g])=>[key,g.label])],focus)}</select></label><div class="acts" role="group" aria-label="按统计结束日期筛选">${[['all','全部'],[7,'近 7 天'],[30,'近 30 天'],[90,'近 90 天']].map(([value,label])=>`<button type="button" class="btn ${value===reviewWindow?'':'ghost'}" data-cm="review-window" data-id="${value}" aria-pressed="${value===reviewWindow}">${label}</button>`).join('')}</div>`;
-  const compare=visibleComparisons.length?visibleComparisons.map(memoryCard).join(''):comparisons.length?'<p>所选时间内没有符合条件的对照；可查看全部记录。</p>' : focus?'<p>请为同一账号的两篇作品登记「'+esc(GROWTH_GOALS[focus].label)+'」目标的同窗口数据，或选择全部目标。</p>':'<p>同一账号有两篇作品登记相同统计窗口的效果后，可在这里对照。</p>';
+  const noMatch=comparisons.length?'<p>所选时间内没有符合条件的对照；可查看全部记录。</p>' : focus?'<p>请为同一账号的两篇作品登记「'+esc(GROWTH_GOALS[focus].label)+'」目标的同窗口数据，或选择全部目标。</p>':'';
   const setup=!accounts.length&&!rows('leads').some(isRealEvidence);
   const reviewHeader=`<div class="review-heading"><h2>作品复盘</h2>${button('review-open-form',firstAction[1],firstAction[0],setup)}</div>`;
   return `<section class="cm-panel" id="content-review" tabindex="-1" aria-label="账号复盘">
-    ${setup?reviewHeader:''}
+    ${reviewHeader}
+    ${allComparisons.length||focus?'<div class="review-filters">'+periodFilter+'</div>':''}
+    ${reviewDecisionPanel(decision,{esc,button,selection})}
+    ${!decision&&!visibleComparisons.length?noMatch:''}
     ${hub.report(data(),c)}
-    ${setup?'':reviewHeader}
     <div class="acts"><button type="button" class="btn ghost" data-acq-page="acquisition">按批次查看效率</button>${button('go-ledger','历史跟进台账')}</div>
-    ${allComparisons.length||focus?periodFilter:''}
-    <p class="meta" role="status">${visibleComparisons.length?'按已录入的统计结束日期筛选 · '+visibleComparisons.length+' 组对照':''}</p>${allComparisons.length||focus?compare:''}
+    <p class="meta" role="status">${visibleComparisons.length?'按已录入的统计结束日期筛选 · '+visibleComparisons.length+' 组对照':''}</p>${visibleComparisons.map(memoryCard).join('')}
     ${panel('owned-account','登记发布账号',form('review-account',`${select('platform','平台',['小红书','抖音','视频号','公众号','TikTok'])}${field('name','账号名称','',true,'text',200)}${submit('登记账号')}`))}${accountAudiencePanel(c,accounts)}${officialCandidates}${panel('owned-import','登记自己已发布的作品',importForm)}${workImportPanel(c,'owned',accounts)}${csvImport}${csvResult}${orderReviewPanel(c,qualificationUI)}${officialHistory}${panel('account-review-memories','已采用的账号复盘记忆',memories||'<p>尚无已采用的账号复盘记忆。</p>')}${cards||'<p>暂无手工登记的自有作品。</p>'}${button('owned-review-export','导出自有作品与效果记录')}</section>`;
 }
 function calendarMonthView(items,todayKey,weekDays) {
@@ -277,7 +284,8 @@ export async function writeSavedTopic(customerId, source) {
   if (!match || customer()?.id !== customerId) return ctx.toast('选题已变化，请重新查看');
   if (!await ctx.openContent(customerId) || ctx.getBusiness() !== customerId) return;
   const latest = customer()?.demandTopics?.find(t => t.id === match.id);
-  if (latest?.title !== match.title) return ctx.toast('选题已变化，请重新查看');
+  if (latest?.title !== match.title || (source.fromHome && !customer()?.problemObservation?.catalog?.some(item=>item.id==='demand:'+match.id)))
+    return ctx.toast('选题已变化，请重新查看');
   openDetails.add(customerId + ':create-content');
   restore();
   const form = document.querySelector('#cm-content-scope [data-cm-form=generate]');
@@ -290,7 +298,7 @@ export async function writeSavedTopic(customerId, source) {
   syncCreationForm(form);
   stash();
   readerQuestion.focus({preventScroll:true});
-  readerQuestion.scrollIntoView({block:'center'});
+  form.closest('details')?.scrollIntoView({block:'start'});
   ctx.toast('已带入本篇，未修改长期创作方向');
 }
 
@@ -456,11 +464,14 @@ function inquirySource(message){
 function topicRevisionForm(t,leadId){
  return form('demand-topic-revise',`<input type="hidden" name="leadId" value="${esc(leadId)}"><input type="hidden" name="expectedTitle" value="${esc(t.title)}">${field('topic','已保存的匿名选题',t.title,false,'text',160)}<label class="cm-check"><input type="checkbox" name="removeDirection" checked>同时移除当前创作方向中未修改的原选题（如有）</label><label class="cm-check"><input type="checkbox" name="confirmed" required>我已核对更正内容和隐私</label><p class="meta">更正后需重新采用新选题；已生成内容和历史备份不会自动修改。若方向已被手工修改，请先自行检查。</p><button class="btn" type="submit" data-operation="update">保存更正</button><button class="btn ghost" type="submit" data-operation="remove">移除选题</button>`,t.id);
 }
+function anonymousTopicForm(leadId,kind,evidenceId,context=''){
+  return form('demand-topic',`<input type="hidden" name="leadId" value="${esc(leadId)}"><input type="hidden" name="kind" value="${esc(kind)}"><input type="hidden" name="evidenceId" value="${esc(evidenceId)}">${field('topic','自己改写成匿名的选题','',true,'text',160)}<p class="meta">只把你填写的选题加入内容创作，不复制客户原话。请去掉昵称、联系方式、地址、订单号等身份信息。</p><label class="cm-check"><input type="checkbox" name="confirmed" required>我已去除客户身份和隐私</label><div class="acts"><button type="submit" class="btn ghost">保存到需求选题</button><button type="submit" class="btn" value="create">保存并创作</button></div>`,evidenceId,'',JSON.stringify([kind,leadId,context]));
+}
 function demandTopicEditor(lead,kind,evidenceId,canCreate=true){
   const leadId=lead?.id || '',existing=(customer()?.demandTopics||[]).filter(t=>(t.leadId||'')===leadId&&t.kind===kind&&t.evidenceId===evidenceId);
   if(kind==='signal')canCreate=isResearchComment(rows('signals').find(s=>s.id===evidenceId&&s.leadId===leadId),rows('works'));
   if(!canCreate&&!existing.length)return '';
-  const create=canCreate?form('demand-topic',`<input type="hidden" name="leadId" value="${esc(leadId)}"><input type="hidden" name="kind" value="${esc(kind)}"><input type="hidden" name="evidenceId" value="${esc(evidenceId)}">${field('topic','自己改写成匿名的选题','',true,'text',160)}<p class="meta">只把你填写的选题加入内容创作，不复制客户原话。请去掉昵称、联系方式、地址、订单号等身份信息。</p><label class="cm-check"><input type="checkbox" name="confirmed" required>我已去除客户身份和隐私</label><div class="acts"><button type="submit" class="btn ghost">保存到需求选题</button><button type="submit" class="btn" value="create">保存并创作</button></div>`,evidenceId,'',kind):'<p class="meta">这条评论已不适合新建选题，可检查或移除已保存的选题。</p>';
+  const create=canCreate?anonymousTopicForm(leadId,kind,evidenceId):'<p class="meta">这条评论已不适合新建选题，可检查或移除已保存的选题。</p>';
   const edits=existing.map(t=>topicRevisionForm(t,leadId)+(canCreate?button('write-topic','用这条创作',t.id):'')).join('');
   return panel(`demand-topic-${kind}-${evidenceId}`,'提炼为内容选题',create+edits);
 }
@@ -510,9 +521,8 @@ function focusCustomer(messageId){
   if(target.getBoundingClientRect().top>innerHeight*.42||target.getBoundingClientRect().top<70)
     target.scrollIntoView({block:'start'});
 }
-function conversations(){
-  const {contacts,policy}=qualificationDirectory(data(),businessId),filters=contactFilters.get(businessId)||{};
-  const incoming=hub.pendingReplies(contacts);
+function conversations({contacts,policy},incoming){
+  const filters=contactFilters.get(businessId)||{};
   const badge=document.getElementById('hub-reply-count');
   if(badge){
     badge.textContent=incoming.length||'';
@@ -555,9 +565,7 @@ ${panel(`events-${op.id}`,'跟进历史',(op.events||[]).map(e=>`<p>${stamp(e.at
   <div class="hub-settings">${manualContact}${qualificationSettings(policy,qualificationUI)}<details class="cm-support"><summary>账号与历史会话</summary><div class="acts">${button('go-connections','连接平台账号')}${button('old-leads','未关联需求的历史会话')}</div></details></div>`;
 }
 function creationQuestion(c) {
-  const choices=(c.problemObservation?.problems||[]).filter(p=>p.current&&p.status==='ready'&&p.review&&p.answerEvidence?.length)
-    .sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))
-    .flatMap(p=>(p.options||p.angles||[]).map(a=>({p,a,key:p.id+'|'+a.id})));
+  const choices=reviewedAngles(c);
   const question=area('readerQuestion','这篇要回答客户的哪个问题？（选填）','',false,300);
   if(!choices.length)return question;
   return `<label>从已核对的问题开始<select name="problemKey">${choices.map(({p,a,key})=>`<option value="${esc(key)}" data-basis="${esc(p.angleBasis?.[a.id]||'')}">${esc(a.title)}</option>`).join('')}<option value="">自拟问题</option></select></label>${choices.map(({p,key},i)=>{const quote=p.evidence.find(e=>['customer','own','external'].includes(e.kind))||p.evidence[0],answer=p.answerEvidence[0];return `<div data-creation-proof="${esc(key)}" ${i?'hidden':''}><blockquote>${esc(quote?.quote||p.question)}</blockquote><p>答案依据 · ${esc(answer.origin)}<br>${esc(answer.quote)}</p></div>`;}).join('')}<div data-creation-proof="" hidden>${question}</div>`;
@@ -571,6 +579,7 @@ function syncCreationForm(f) {
   for(const o of format.options)o.disabled=!!o.value&&(!platform||platform==='朋友圈'||(platform==='视频号'&&o.value!=='video'));
   if(platform==='视频号')format.value='video';
   else if(!platform||platform==='朋友圈')format.value='';
+  syncCreationPreview(f,ctx.getContentCustomer?.()||customer());
 }
 function creationReadiness(){
   if(ctx.modelReady?.()!==false)return '';
@@ -581,7 +590,7 @@ function contentScope(){
   const c=ctx.getContentCustomer?.()||customer();if(!c)return '';
   const saved=businessId;businessId=c.id;
   const last=(c.drops||[]).find(p=>p.origin?.creationEntry)?.origin||{};
-  const html=`<div class="cm-panel cm-content-scope creation-brief">${c.painClusters?.staleReason?`<p class="cm-notice">${esc(c.painClusters.staleReason)} 旧归集已暂停进入选题池；请在创作方向中检查此前已采用的内容。</p>`:''}${(c.benchmarkTeardowns||[]).some(t=>t.staleReason)?'<p class="cm-notice">部分对标拆解依据已变化，旧拆解已暂停进入选题池；请在创作方向中检查此前已采用的内容。</p>':''}<div class="acts">${button('go-content-home','返回内容创作')}${c.keywordLibraries?.length?button('compare-from-keywords','用词库做选型对照'):''}</div><details data-cm-detail="${c.id}:create-content"><summary>${c.drops?.length?'创作新一批内容':'开始创作第一篇内容'}</summary><div class="creation-brief-grid"><header class="creation-brief-intro"><h2>${esc(c.name)}</h2></header>${form('generate',`${creationReadiness()}${creationQuestion(c)}${select('goal','这篇内容希望带来什么？',Object.entries(SIMPLE_GOALS),growthGoal(c))}<details class="cm-optional" data-cm-detail="${c.id}:creation-settings"><summary>平台、形式与传播用途</summary>${select('creationEntry','创作入口',Object.entries(CREATION_ENTRIES),last.creationEntry||'platform')}${select('distributionIntent','传播用途',Object.entries(DISTRIBUTION_INTENTS),last.distributionIntent||'natural')}${select('creationPlatform','发布平台',[['','自动选择'],['小红书','小红书'],['抖音','抖音'],['视频号','视频号'],['朋友圈','朋友圈']],last.requestedPlatform||'')}${select('creationFormat','内容形式',[['','自动选择'],['image','图文'],['video','短视频']],last.requestedFormat||'')}</details><details class="cm-optional" data-cm-detail="${c.id}:content-method"><summary>查看 Harta 内容方法</summary><p class="meta">处境 → 切口 → 兑现 → 承接 → 验证：先弄清读者的问题，用可信依据提供具体价值，再按传播、获客或成交目标设计合适的下一步。发布后用同口径数据检验假设，不保证流量或转化。</p></details><details class="cm-optional" data-cm-detail="${c.id}:content-products"><summary>选择具体产品（选填，默认使用业务介绍）</summary>${scopeFields()}</details>${referenceFields()}<button class="btn" type="submit" ${c.job?'disabled':''}>${c.job?'正在生成，请稍候…':ctx.modelReady?.()===false?'检查模型并生成':'生成获客内容'}</button>`,c.id)}</div></details>${referenceHistory(c)}${[...(c.drops||[]),...(c.packs||[])].filter(p=>p.productReview?.required).map(p=>`<div class="cm-notice"><strong>${esc(p.title||'历史内容')}：资料已更新</strong><p>核对价格、参数和承诺后确认。</p>${p.productReview.currentHash?form('content-review',`${area('note','已核对的修改与依据','',true)}<label class="cm-check"><input type="checkbox" name="confirmed" required>已核对当前文案与最新产品资料</label>${submit('保存核对记录')}`,p.id,`data-business="${c.id}"`):'<p>原产品已停止推广，请使用有效产品重新创作。</p>'}</div>`).join('')}</div>`;if(!c.drops?.length)openDetails.add(`${c.id}:create-content`);businessId=saved;return html;
+  const html=`<div class="cm-panel cm-content-scope creation-brief">${c.painClusters?.staleReason?`<p class="cm-notice">${esc(c.painClusters.staleReason)} 旧归集已暂停进入选题池；请在创作方向中检查此前已采用的内容。</p>`:''}${(c.benchmarkTeardowns||[]).some(t=>t.staleReason)?'<p class="cm-notice">部分对标拆解依据已变化，旧拆解已暂停进入选题池；请在创作方向中检查此前已采用的内容。</p>':''}<div class="acts">${button('go-content-home','返回内容创作')}${c.keywordLibraries?.length?button('compare-from-keywords','用词库做选型对照'):''}</div><details data-cm-detail="${c.id}:create-content"><summary>${c.drops?.length?'创作新一批内容':'开始创作第一篇内容'}</summary><div class="creation-brief-grid">${creationPreview(c)}${form('generate',`${creationReadiness()}${creationQuestion(c)}${select('goal','这篇内容希望带来什么？',Object.entries(SIMPLE_GOALS),growthGoal(c))}<details class="cm-optional" data-cm-detail="${c.id}:creation-settings"><summary>平台、形式与传播用途</summary>${select('creationEntry','创作入口',Object.entries(CREATION_ENTRIES),last.creationEntry||'platform')}${select('distributionIntent','传播用途',Object.entries(DISTRIBUTION_INTENTS),last.distributionIntent||'natural')}${select('creationPlatform','发布平台',[['','自动选择'],['小红书','小红书'],['抖音','抖音'],['视频号','视频号'],['朋友圈','朋友圈']],last.requestedPlatform||'')}${select('creationFormat','内容形式',[['','自动选择'],['image','图文'],['video','短视频']],last.requestedFormat||'')}</details><details class="cm-optional" data-cm-detail="${c.id}:content-method"><summary>查看 Harta 内容方法</summary><p class="meta">处境 → 切口 → 兑现 → 承接 → 验证：先弄清读者的问题，用可信依据提供具体价值，再按传播、获客或成交目标设计合适的下一步。发布后用同口径数据检验假设，不保证流量或转化。</p></details><details class="cm-optional" data-cm-detail="${c.id}:content-products"><summary>选择具体产品（选填，默认使用业务介绍）</summary>${scopeFields()}</details>${referenceFields()}<button class="btn" type="submit" ${c.job?'disabled':''}>${c.job?'正在生成，请稍候…':ctx.modelReady?.()===false?'检查模型并生成':'生成获客内容'}</button>`,c.id)}</div></details>${referenceHistory(c)}${[...(c.drops||[]),...(c.packs||[])].filter(p=>p.productReview?.required).map(p=>`<div class="cm-notice"><strong>${esc(p.title||'历史内容')}：资料已更新</strong><p>核对价格、参数和承诺后确认。</p>${p.productReview.currentHash?form('content-review',`${area('note','已核对的修改与依据','',true)}<label class="cm-check"><input type="checkbox" name="confirmed" required>已核对当前文案与最新产品资料</label>${submit('保存核对记录')}`,p.id,`data-business="${c.id}"`):'<p>原产品已停止推广，请使用有效产品重新创作。</p>'}</div>`).join('')}</div>`;if(!c.drops?.length)openDetails.add(`${c.id}:create-content`);businessId=saved;return html;
 }
 export function renderCommerceUI(background=false){
   if(!ctx||busy)return;
@@ -593,7 +602,9 @@ export function renderCommerceUI(background=false){
   const no=`<header class="cm-heading"><div><h1>添加业务</h1></div></header><section class="cm-onboarding">${form('business',`${field('name','业务名称','',true)}${field('pitch','你提供什么，主要帮助谁？','',true)}${field('hunt','行业（选填）')}${submit('保存，选择获客方式')}`)}</section>`;
   const updatePanel=(host,html)=>{if(!host)return;if(!background||renderedPanels.get(host)!==html)host.innerHTML=html;renderedPanels.set(host,html);};
   const queue=businessId?opportunityQueue(data(),businessId,Date.now(),customer()):null;
-  for(const [view,render]of Object.entries({workbench:()=>today(queue),opportunities:()=>opportunityHome(queue),'content-home':contentHome,products,prospecting,review:reviewSignal,conversations,connections:connectionsView,delivery:deliveryView})){updatePanel(document.getElementById(`cm-${view}`),businessId?render():no);}
+  const directory=businessId?qualificationDirectory(data(),businessId):null;
+  const incoming=directory?hub.pendingReplies(directory.contacts):[];
+  for(const [view,render]of Object.entries({workbench:()=>today(queue,directory,incoming),opportunities:()=>opportunityHome(queue),'content-home':contentHome,products,prospecting,review:reviewSignal,conversations:()=>conversations(directory,incoming),connections:connectionsView,delivery:deliveryView})){updatePanel(document.getElementById(`cm-${view}`),businessId?render():no);}
   mountOpenFindWorkbench(customer(), ws().customers);
   refreshNativeWorkPreview();
   updatePanel(document.getElementById('cm-content-scope'),contentScope());restore();
@@ -622,6 +633,9 @@ export function installCommerceUI(context){
   installAcquisitionShell(context);
   installShortFinder(context);
   document.body.addEventListener('input',event=>{
+    const f=event.target.form;
+    if(f?.dataset.cmForm==='creation-start')syncCreationPreview(f,customer());
+    if(f?.dataset.cmForm==='generate' && event.target.name==='readerQuestion')syncCreationPreview(f,ctx.getContentCustomer?.()||customer());
     const orderForm=event.target.closest('[data-cm-form=orders-preview]');
     if(!orderForm) return;
     clearOrderPreview(businessId);
@@ -719,10 +733,20 @@ export function installCommerceUI(context){
     }
     if(field.matches('[data-video-scope]'))videoScopePreferences.set(businessId,field.checked);if(form?.dataset.cmForm==='sales-document'&&field.name==='productId'){form.querySelector('[name=skuId]').innerHTML=opts([['','产品所有规格通用'],...rows('skus').filter(s=>s.productId===field.value&&s.status==='active').map(s=>[s.id,s.name])],'');}if(form&&field.name==='skuIds'&&field.checked){const sku=rows('skus').find(s=>s.id===field.value);const parent=[...form.querySelectorAll('[name=productIds]')].find(p=>p.value===sku?.productId);if(parent)parent.checked=true;}if(form&&field.name==='productIds'&&!field.checked)for(const el of form.querySelectorAll('[name=skuIds]'))if(rows('skus').some(s=>s.id===el.value&&s.productId===field.value))el.checked=false;if(e.target.matches('[data-cm-business]')){if(e.target.value!==businessId&&!canLeaveAcquisition()){e.target.value=businessId;return;}stash();businessId=e.target.value;ctx.setBusiness?.(businessId);targetId=workId=contactId=opId=editProduct=editSku='';renderCommerceUI();}});
   for(const eventName of ['input','change'])document.body.addEventListener(eventName,e=>{const f=e.target.closest('[data-cm-form=works-import-preview]');if(!f)return;f.dataset.importRevision=String(Number(f.dataset.importRevision||0)+1);const key=`${f.dataset.key.split(':')[0]}:${f.elements.kind.value}`;if(workImportPreviews.delete(key))f.closest('#content-review,#content-radar')?.querySelector('[aria-label=\"作品导入预览\"]')?.remove();});
+  document.body.addEventListener('keydown',event=>{
+    const row=event.target.closest('.today-row');
+    if(!row||!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+    event.preventDefault();
+    const target={ArrowUp:row.previousElementSibling,ArrowDown:row.nextElementSibling,
+      Home:row.parentElement.firstElementChild,End:row.parentElement.lastElementChild}[event.key];
+    target?.click();
+  });
   document.body.addEventListener('submit',async e=>{
     const f=e.target.closest('[data-cm-form]');if(!f)return;e.preventDefault();if(f.dataset.busy)return;
+    if(f.dataset.cmForm==='creation-start'){f.querySelector('[data-cm=content-platform]').click();return;}
     const fd=interactionFormData(f),value=Object.fromEntries(fd);for(const name of ['productIds','skuIds','signalIds','assetIds','referenceWorkIds'])value[name]=fd.getAll(name);
     if(value.baseRevision)value.baseRevision=Number(value.baseRevision);value.confirmed=fd.has('confirmed');
+    const fromInbox=Boolean(f.closest('.today-inbox'));
     const action=f.dataset.cmForm, cId=f.dataset.business||f.dataset.key.split(':')[0],payload={...value,customerId:cId,id:f.dataset.id||undefined};
     const l=rows('leads').find(l=>l.id===contactId),op=rows('opportunities').find(o=>o.id===opId);
     const btn=e.submitter,label=btn?.textContent;let notification='',createNow=false;f.dataset.busy='true';busy++;if(btn){btn.disabled=true;btn.textContent='处理中…';}f.querySelector('.cm-error').textContent='';
@@ -746,7 +770,7 @@ export function installCommerceUI(context){
           await api('review',{customerId:cId,signalId:row.id,fromQueue:true,sourceQuote:row.text,sourceAuthorId:row.authorId,
             ...fields,...(kind==='reject'?{action:'exclude',note:fields.reason}:{})});
           if(kind==='reject')topicPools.delete(cId);
-          if(kind==='verify'){
+          if(kind==='verify'&&!fromInbox){
             const created=rows('signals').find(s=>s.id===row.id)?.leadId;
             if(created){selectContact(created);opId='';}
           }
@@ -888,7 +912,7 @@ export function installCommerceUI(context){
           throw new Error('尚未连接创作模型，已保留本次选择。可先手动建稿。');
         }
         if(value.goal!==growthGoal(current)){const gr=await fetch('/api/growth-goal',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({customerId:f.dataset.id,goal:value.goal,criteria:current?.growthCriteria||''})});const saved=await gr.json();if(!gr.ok)throw new Error(saved.error||'目标保存失败');ctx.setWorkspace(saved);}
-        const r=await fetch('/api/today',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...payload,customerId:f.dataset.id,problemBasis:f.elements.problemKey?.selectedOptions[0]?.dataset.basis})}),s=await r.json();if(!r.ok)throw new Error(s.error||'生成失败');ctx.setWorkspace(s);ctx.watchJob(f.dataset.id);
+        const r=await fetch('/api/today',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...payload,readerQuestion:value.problemKey?'':value.readerQuestion,customerId:f.dataset.id,problemBasis:f.elements.problemKey?.selectedOptions[0]?.dataset.basis})}),s=await r.json();if(!r.ok)throw new Error(s.error||'生成失败');ctx.setWorkspace(s);ctx.watchJob(f.dataset.id);
       }else if(action==='content-review'){
         const c=ws().customers.find(c=>c.id===cId),pack=[...(c.drops||[]),...(c.packs||[])].find(p=>p.id===f.dataset.id);
         await api('commerce',{...payload,action,packId:pack.id,scopeHash:pack.productReview.currentHash,contentHash:pack.productReview.contentHash});
@@ -917,11 +941,40 @@ export function installCommerceUI(context){
       const item=document.querySelector('#cm-content-home .hub-intakes .hub-item');
       item?.querySelector('[data-cm=hub-copy]')?.focus({preventScroll:true});item?.scrollIntoView({block:'center'});
     }
-    if(!f.isConnected&&action==='hub-verify'&&businessId===cId){ctx.nav('conversations');focusCustomer();}
+    if(!f.isConnected&&!fromInbox&&action==='hub-verify'&&businessId===cId){ctx.nav('conversations');focusCustomer();}
     if(createNow)await writeSavedTopic(cId,value);
   });
   document.body.addEventListener('click',async e=>{
     const b=e.target.closest('[data-cm]');if(!b||b.disabled)return;stash();const act=b.dataset.cm,id=b.dataset.id;
+    if(act==='today-copy'){
+      const f=b.form,text=f.elements.text.value.trim(),error=f.querySelector('.cm-error');
+      if(!text){f.elements.text.focus();error.textContent='请先写下回复内容';return;}
+      const payload={action:'check-reply',customerId:businessId,leadId:f.dataset.id,messageId:f.elements.messageId.value,
+        revision:Number(f.elements.revision.value),text};
+      b.disabled=true;error.textContent='';
+      try{
+        const response=await fetch('/api/acquisition/lead',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
+        if(!response.ok)throw new Error((await response.json()).error||'暂时无法核对来信');
+        if(!f.isConnected||!f.getClientRects().length||businessId!==payload.customerId)return;
+        if(text!==f.elements.text.value.trim())throw new Error('草稿已改动，请重新复制');
+        await navigator.clipboard.writeText(text);
+        ctx.toast('已复制，发送后请登记回复');
+      }catch(err){error.textContent=err.name==='NotAllowedError'?'无法访问剪贴板，请手动复制':err.message;}
+      finally{b.disabled=false;}
+      return;
+    }
+    if(act.startsWith('today-')){
+      if(busy)return;
+      inbox.change(businessId,act,id,()=>{
+        const directory=qualificationDirectory(data(),businessId);
+        const host=document.getElementById('cm-workbench');
+        const html=today(opportunityQueue(data(),businessId,Date.now(),customer()),directory,hub.pendingReplies(directory.contacts));
+        host.innerHTML=html;
+        renderedPanels.set(host,html);
+        restore();
+      });
+      return;
+    }
     if(act==='open-scope'){
       ctx.nav('prospecting');
       const form=document.querySelector('#cm-opportunities [data-cm-form=business-scope]');
@@ -933,10 +986,10 @@ export function installCommerceUI(context){
       for(const key of ['areas','services','excluded'])b.form.elements[key].value=values[key].join('、');
       b.form.elements.areas.focus();return;
     }
-    if(act==='manual-content'){
-      const draft=document.querySelector('#cm-content-scope [data-cm-form=generate]');
-      const question=draft?.elements.readerQuestion?.value.trim();
-      const platform=draft?.elements.creationPlatform?.value;
+    if(act==='manual-content'||act==='manual-start'){
+      const {starter,readerQuestion,problemKey,creationPlatform}=b.form.elements;
+      const question=problemKey?.value?problemKey.selectedOptions[0].textContent:(starter||readerQuestion)?.value.trim();
+      const platform=creationPlatform?.value;
       setContentWorkspaceTab('library');openDetails.add(businessId+':production-create');
       ctx.nav('content-home');renderCommerceUI();
       const form=document.querySelector('#content-production [data-cm-form=production-create]');
@@ -944,7 +997,12 @@ export function installCommerceUI(context){
         form.closest('details').open=true;
         if(!form.elements.title.value){
           if(platform && [...form.elements.platform.options].some(o=>o.value===platform))form.elements.platform.value=platform;
-          if(question && Array.from(question).length<=20)form.elements.title.value=question;
+          if(question){
+            const limit=form.elements.platform.value==='公众号'?64:20;
+            const title=Array.from(question).slice(0,limit).join('');
+            form.elements.title.value=title;
+            if(title!==question)ctx.toast('已带入问题开头，请核对标题后再建稿');
+          }
         }
         form.elements.title.focus();form.scrollIntoView({block:'center'});
       }
@@ -1004,7 +1062,7 @@ export function installCommerceUI(context){
       }catch(error){ctx.toast(error.message);}
       return;
     }
-    if(act==='write-topic'){await writeSavedTopic(businessId,{id});return;}
+    if(act==='write-topic'){await writeSavedTopic(businessId,{id,fromHome:b.form?.dataset.cmForm==='creation-start'});return;}
     if(act==='observe-problems'){
       const customerId=businessId;b.disabled=true;b.textContent='正在整理已有材料…';
       try{const response=await fetch('/api/problem-observation/discover',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({customerId,action:'discover'})}),result=await response.json();if(!response.ok)throw new Error(result.error||'问题整理未完成');ctx.setWorkspace(result.workspace);ctx.toast(result.observation.runs[0]?.result||'已整理');renderCommerceUI();}
@@ -1065,10 +1123,20 @@ export function installCommerceUI(context){
     }
     if(act==='contact-page'){const page=Number(id);if(Number.isSafeInteger(page)&&page>=0){contactPages.set(businessId,page);renderCommerceUI();document.querySelector('#cm-conversations [data-contact-search]')?.focus();}return;}
     if(act==='demand-page'){const page=Number(id);if(Number.isSafeInteger(page)&&page>=0){demandPages.set(businessId,page);renderCommerceUI();}return;}
+    if(act==='review-measure'){
+      const panel=b.closest('.review-decision');
+      for(const toggle of panel.querySelectorAll('[data-cm="review-measure"]'))toggle.setAttribute('aria-pressed',String(toggle===b));
+      for(const chart of panel.querySelectorAll('[data-measure]'))chart.hidden=chart.dataset.measure!==id;
+      return;
+    }
     if(act==='review-open-form'){
       if(contentWorkspaceTab()!=='review')ctx.nav('account-review');
       const target=document.querySelector('#content-review [data-cm-detail="'+CSS.escape(businessId+':'+id)+'"]');
-      if(target){target.open=true;openDetails.add(target.dataset.cmDetail);target.scrollIntoView({block:'center'});target.querySelector('input:not([type=hidden]),select,textarea')?.focus({preventScroll:true});}
+      if(target){
+        for(let el=target;el;el=el.parentElement.closest('details')){el.open=true;if(el.dataset.cmDetail)openDetails.add(el.dataset.cmDetail);}
+        const field=target.querySelector('input:not([type=hidden]),select,textarea');
+        (field||target).scrollIntoView({block:'center'});field?.focus({preventScroll:true});
+      }
       return;
     }
     if(act==='review-window'){const value=id==='all'?'all':Number(id);if(value==='all'||[7,30,90].includes(value)){reviewWindows.set(businessId,value);renderCommerceUI();document.querySelector(`[data-cm=review-window][data-id="${id}"]`)?.focus({preventScroll:true});}return;}
@@ -1102,14 +1170,17 @@ export function installCommerceUI(context){
       try{const r=await fetch(decision?'/api/topic-decide':'/api/topic-pool',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({customerId:cId,page,status,...(decision?{key:id,action:decision,expectedStatus:current?.status||'候选'}:{})})});const value=await r.json();if(!r.ok)throw new Error(value.error||'选题读取失败');topicPools.set(cId,value.pool);ctx.setWorkspace(value.workspace);if(businessId===cId&&act==='use-topic')await ctx.openContent(cId);renderCommerceUI();}catch(e){ctx.toast(e.message);}finally{b.disabled=false;}return;
     }
     if(['plan-experiment','use-account-suggestion','refresh-account-evidence'].includes(act)){
-      const f=b.closest('.review-period')?.querySelector('[data-cm-form=account-review-memory]');if(!f)return;
+      const basis=b.closest('[data-review-selection]')?.dataset.reviewSelection;
+      const f=basis?[...document.querySelectorAll('#content-review [data-cm-form=account-review-memory]')].find(f=>f.elements.selection.value===basis):
+        b.closest('.review-period')?.querySelector('[data-cm-form=account-review-memory]');
+      if(!f)return;
       if(act==='plan-experiment')f.closest('details').open=true;
       const selection=JSON.parse(f.elements.selection.value),group=comparableOutcomes(customer(),selection.filterGoal).find(g=>sameReviewGroup(g,selection));
       const error=f.querySelector('.cm-error');
       if(!group){error.textContent='当前对照已不可用，请补充数据后重新查看';return;}
       if(act==='refresh-account-evidence'){f.elements.basis.value=comparisonEvidence(group);error.textContent='';ctx.toast('已按当前对照更新依据，请核对假设后保存');return;}
       if(f.elements.basis.value!==comparisonEvidence(group)){error.textContent='对照数据已变化，请核对新数据，再点击「我已重新核对当前对照」';return;}
-      const suggestion=accountReviewSuggestions(group).find(s=>s.id===id);if(!suggestion)return;
+      const suggestion=reviewEvidence(customer(),rows('publications')).suggestions(group).find(s=>s.id===id);if(!suggestion)return;
       if(f.elements.text.value.trim() && f.elements.text.value!==suggestion.hypothesis && !window.confirm('替换还没保存的复盘假设？'))return;
       f.elements.text.value=suggestion.hypothesis;error.textContent='';f.elements.text.focus();ctx.toast('已填入待验证建议，修改并保存后才会用于创作');return;
     }
@@ -1154,14 +1225,15 @@ export function installCommerceUI(context){
     if(act==='creation-options'){
       setContentWorkspaceTab('library');
       ctx.nav('content-home');
-      const options=document.querySelector('#cm-content-home .hub-tools');
-      options.open=true;
+      const options=document.querySelector('#cm-content-home .studio-creation-entries');
       options.querySelector('[data-cm="content-feed"]').focus({preventScroll:true});
-      options.querySelector('.studio-creation-entries').scrollIntoView({block:'center'});
+      options.scrollIntoView({block:'center'});
       return;
     }
     if(act==='pending-needs'){
-      hub.click('hub-tab','ready',businessId);ctx.nav('prospecting');
+      const ready=opportunityQueue(data(),businessId,Date.now(),customer()).ready;
+      if(!hub.selectCandidate(ready,id,businessId)){ctx.toast('需求已变化，请重新查看');renderCommerceUI();return;}
+      ctx.nav('prospecting');
       const card=[...document.querySelectorAll('[data-candidate]')].find(el=>el.dataset.candidate===id);
       if(card){
         const verify=card.querySelector('[data-cm-form="hub-verify"]')?.closest('details');
@@ -1242,7 +1314,36 @@ export function installCommerceUI(context){
     }
     else if(act==='review-home'){ctx.nav('account-review');return;}
     else if(act==='calendar-home'){setContentWorkspaceTab('schedule');ctx.nav('content-home');return;}
-    else if(['content','content-feed','content-platform','write-product','open-pack','creator-profile','contact-entry','creation-standards'].includes(act)){
+    else if(['content','content-feed','content-platform','start-problem'].includes(act)){
+      const cId=businessId;
+      const starter=b.closest('#cm-content-home') && contentWorkspaceTab()==='library'
+        ? document.querySelector('[data-cm-form=creation-start]') : null;
+      const prompt=act!=='start-problem' && starter?.elements.starter.value.trim();
+      const source=act==='start-problem' && reviewedAngles(customer()).find(row=>row.key===id);
+      if(!await ctx.openContent(cId) || ctx.getBusiness()!==cId)return;
+      openDetails.add(cId+':create-content');
+      restore();
+      const creation=document.querySelector('#cm-content-scope [data-cm-form=generate]');
+      if(creation?.dataset.id!==cId)return;
+      const {creationEntry,problemKey,readerQuestion}=creation.elements;
+      if(act==='start-problem'){
+        const option=[...(problemKey?.options||[])].find(o=>o.value===id);
+        if(!option?.dataset.basis || option.dataset.basis!==source?.p.angleBasis?.[source.a.id])return ctx.toast('问题依据已变化，请重新选择');
+        problemKey.value=id;
+      }else if(prompt){
+        if(readerQuestion.value.trim() && readerQuestion.value!==prompt && !window.confirm('替换本篇未提交的问题？取消将保留两个问题。'))return;
+        if(problemKey)problemKey.value='';
+        readerQuestion.value=prompt;
+        drafts.delete(starter.dataset.key);
+        document.querySelector('[data-cm-form=creation-start]')?.reset();
+      }
+      if(act==='content-feed'||act==='content-platform')creationEntry.value=act==='content-feed'?'feed':'platform';
+      syncCreationForm(creation);
+      stash();
+      creation.closest('details')?.scrollIntoView({block:'start'});
+      (prompt?readerQuestion:creation.querySelector('select')).focus({preventScroll:true});
+    }
+    else if(['write-product','open-pack','creator-profile','contact-entry','creation-standards'].includes(act)){
       if(!await ctx.openContent(businessId,act==='open-pack'?id:''))return;
       if(act==='open-pack'){openDetails.delete(`${businessId}:create-content`);restore();document.querySelector('[data-workspace-view=content]')?.click();const editor=document.querySelector('[data-production-editor]');if(editor){editor.open=true;editor.scrollIntoView({block:'start'});}}
       if(['creator-profile','contact-entry','creation-standards'].includes(act)){
@@ -1250,7 +1351,6 @@ export function installCommerceUI(context){
         const preferences=document.getElementById('growth-edit-panel'),profile=document.querySelector(act==='creation-standards'?'[data-creation-standards]':'[data-creator-profile]');
         if(preferences)preferences.open=true;if(profile){profile.open=true;profile.scrollIntoView({block:'start'});profile.querySelector('summary')?.focus({preventScroll:true});if(act==='contact-entry'){const entry=profile.querySelector('[name=profile-contactEntry]');entry?.closest('section')?.scrollIntoView({block:'center'});entry?.focus({preventScroll:true});}}return;
       }
-      if(['content','content-feed','content-platform'].includes(act)){openDetails.add(`${businessId}:create-content`);restore();const creation=document.querySelector('#cm-content-scope [data-cm-form=generate]');creation?.closest('details')?.scrollIntoView({block:'start'});if(act!=='content' && creation?.elements.creationEntry){creation.elements.creationEntry.value=act==='content-feed'?'feed':'platform';creation.elements.creationEntry.dispatchEvent(new Event('change',{bubbles:true}));stash();}creation?.querySelector('select')?.focus({preventScroll:true});}
       if(act==='write-product'){openDetails.add(`${businessId}:create-content`);openDetails.add(`${businessId}:content-products`);const key=`${businessId}:generate:${businessId}`;drafts.set(key,{values:{},checks:[...document.querySelectorAll('#cm-content-scope input[type=checkbox]')].map(el=>[el.name,el.value,el.name==='productIds'&&el.value===id])});restore();}
     }else if(act==='knowledge'){await ctx.openContent(businessId);document.querySelector('[data-workspace-view=materials]')?.click();}
     else if(act==='reports')ctx.nav('pack');
