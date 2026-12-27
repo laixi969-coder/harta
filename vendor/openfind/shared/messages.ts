@@ -23,6 +23,7 @@ export interface InboxThread {
   watching: boolean;
   autoSuggest: boolean;
   stopped: boolean;
+  peerOptedOut?: boolean;
   syncedAt: string;
   error: string;
   suggestionError?: string;

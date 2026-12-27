@@ -1,10 +1,12 @@
+import { unwrap, detailFor, commentPage, pageIssue, searchPage } from './provider-response.ts';
+export { unwrap } from './provider-response.ts';
 import { reserveRequest } from './request-budget.ts';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Comment, Note, SearchInput } from '../shared/types.ts';
 import { configGet, configSet, encrypt, decrypt, get, put } from './store.ts';
-import { xhsNotes, platformComments, count, parsePlatformJSON } from './platforms/model.ts';
+import { xhsNotes, count, parsePlatformJSON } from './platforms/model.ts';
 
 type Row = Record<string, any>;
 export type XhsProvider = 'tikhub' | 'redfox';
@@ -57,7 +59,7 @@ export function apiDate(value: unknown) {
 }
 export function redfoxNotes(rows: Row[]): Note[] {
   return rows.map((r) => {
-    if (!r.workId) throw new Error('RedFox 作品数据缺少 workId');
+    if (!r?.workId || !/^[a-zA-Z0-9_-]+$/.test(String(r.workId))) throw new Error('RedFox 作品数据缺少 workId');
     return {
       id: 'xhs:' + r.workId,
       nativeId: String(r.workId),
@@ -67,7 +69,7 @@ export function redfoxNotes(rows: Row[]): Note[] {
       body: String(r.workDesc || ''),
       author: String(r.accountNickname || ''),
       authorId: String(r.accountUserid || ''),
-      type: r.workType === 'video' ? 'video' : 'image',
+      type: ['video','视频'].includes(r.workType) ? 'video' : 'image',
       cover: String(r.coverUrl || ''),
       images: r.coverUrl ? [String(r.coverUrl)] : [],
       likes: count(r.workLikedCount),
@@ -80,23 +82,6 @@ export function redfoxNotes(rows: Row[]): Note[] {
       detailState: 'summary',
     };
   });
-}
-export function unwrap(provider: XhsProvider, payload: Row): Row {
-  if (Number(payload.code) !== (provider === 'tikhub' ? 200 : 2000))
-    throw new Error(
-      `${provider} API 错误（${String(payload.code || '未知状态')}），请核对密钥、余额及接口权限`,
-    );
-  let data = payload.data;
-  if (!data || typeof data !== 'object') throw new Error(provider + ' 返回空数据或无效结构');
-  if (provider === 'tikhub') {
-    if (
-      data.success === false ||
-      (data.code !== undefined && ![0, 200].includes(Number(data.code)))
-    )
-      throw new Error('TikHub 上游数据请求未成功');
-    if (data.data && typeof data.data === 'object') data = data.data;
-  }
-  return data;
 }
 function list(data: Row, ...names: string[]): Row[] {
   for (const name of names) if (Array.isArray(data[name])) return data[name];
@@ -111,7 +96,7 @@ function tikNotes(rows: Row[]) {
       items: rows.map((r) => ({
         ...r,
         id: r.id || r.note_id || r.note?.id,
-        note_card: r.note_card || r.note || r,
+        note_card: r.note_card || r.noteCard || r.note || r,
       })),
     },
   });
@@ -126,6 +111,8 @@ interface RedTask {
   createdAt: string;
   result?: Comment[];
   fetchedAt?: string;
+  paginationError?: string;
+  skippedComments?: number;
 }
 export function xhsClient(signal?: AbortSignal, transport: typeof fetch = fetch) {
   const provider = xhsProvider();
@@ -185,11 +172,10 @@ export function xhsClient(signal?: AbortSignal, transport: typeof fetch = fetch)
           sortType: { general: '_0', latest: '_2', popular: '_4' }[input.sort],
           exactMatch: false,
         });
-        const items = redfoxNotes(list(d, 'list')).filter(
-          (n) => input.noteType === 'all' || n.type === input.noteType,
-        );
+        const page = searchPage(list(d,'list'), row=>redfoxNotes([row])[0], input.noteType);
+        if (page.paginationError) return {...page,nextCursor:null};
         return {
-          items,
+          items:page.items,
           nextCursor: more(d) ? JSON.stringify({ offset: state.offset + 20 }) : null,
         };
       }
@@ -206,9 +192,10 @@ export function xhsClient(signal?: AbortSignal, transport: typeof fetch = fetch)
         search_id: state.search_id || '',
         search_session_id: state.search_session_id || '',
       });
-      const items = tikNotes(list(d, 'items', 'notes'));
+      const page = searchPage(list(d,'items','notes'), row=>tikNotes([row])[0], input.noteType);
+      if (page.paginationError) return {...page,nextCursor:null};
       return {
-        items,
+        items:page.items,
         nextCursor: more(d)
           ? JSON.stringify({
               page: state.page + 1,
@@ -240,21 +227,30 @@ export function xhsClient(signal?: AbortSignal, transport: typeof fetch = fetch)
             `RedFox 评论任务已提交（${task.taskId}），预计 ${task.visibleAfterTime || '24 小时后'} 可查询。稍后继续流程或重新采集同一作品、相同条数，将复用任务而不会重复提交。`,
           );
         }
-        if (task.result) return { items: task.result, nextCursor: null, fetchedAt: task.fetchedAt || task.createdAt };
+        if (task.result) return { items: task.result, nextCursor: null, fetchedAt: task.fetchedAt || task.createdAt, paginationError:task.paginationError, skippedComments:task.skippedComments };
         if (!task.taskId)
           throw new XhsPendingError(
             'RedFox 提交结果不确定，已阻止重复扣费。请在设置中填入供应商后台任务编号后继续。记录：' +
               id,
           );
         const d = await call('/story/api/xhs/commentResult', { taskId: task.taskId }, true);
+        if ((d.taskId != null && String(d.taskId) !== task.taskId) ||
+            (d.opusId != null && String(d.opusId) !== native))
+          throw new Error('RedFox 返回的评论任务或作品与请求不一致，未保存本次结果');
         if (['pending', 'processing'].includes(d.status))
           throw new XhsPendingError(
             `RedFox 评论任务 ${task.taskId} 等待完成，预计 ${task.visibleAfterTime || '提交后24小时'} 可见；请稍后继续。`,
           );
         if (d.status !== 'completed')
           throw new Error('RedFox 评论任务状态异常，请在供应商后台检查：' + task.taskId);
-        const items: Comment[] = list(d, 'commentList').map((r) => {
-          if (!r.commentId) throw new Error('RedFox 评论缺少 commentId');
+        const rows = list(d, 'commentList');
+        let skippedComments = 0;
+        const items: Comment[] = rows.filter(r => {
+          if (!r?.commentId || !/^[a-zA-Z0-9_-]+$/.test(String(r.commentId)) ||
+              typeof r.content!=='string' || (r.opusId != null && String(r.opusId)!==native)) return false;
+          if (!r.content.trim()) { skippedComments++; return false; }
+          return true;
+        }).map((r) => {
           return {
             id: 'xhs:' + r.commentId,
             noteId: note.id,
@@ -269,9 +265,10 @@ export function xhsClient(signal?: AbortSignal, transport: typeof fetch = fetch)
             platform: 'xiaohongshu',
           };
         });
+        const paginationError = pageIssue(rows.length-items.length-skippedComments,items.length,'评论');
         const fetchedAt = new Date().toISOString();
-        put('xhs-api-tasks', { ...task, state: 'completed', result: items, fetchedAt });
-        return { items, nextCursor: null, fetchedAt };
+        put('xhs-api-tasks', { ...task, state: 'completed', result: items, fetchedAt, paginationError, skippedComments });
+        return { items, nextCursor: null, fetchedAt, paginationError, skippedComments };
       }
       const state = cursor ? JSON.parse(cursor) : { cursor: '', index: 0, pageArea: 'UNFOLDED' };
       const d = await tik('get_note_comments', {
@@ -281,13 +278,15 @@ export function xhsClient(signal?: AbortSignal, transport: typeof fetch = fetch)
         pageArea: state.pageArea,
         sort_strategy: 'latest_v2',
       });
-      const comments = list(d, 'comments');
-      const items = platformComments('xiaohongshu', { data: d }, note.id);
-      if (comments.length && !items.length) throw new Error('TikHub 小红书评论字段无法识别，已停止以避免误报采集成功');
+      if (d.note_id != null && String(d.note_id) !== native)
+        throw new Error('TikHub 返回的评论作品与请求不一致，未保存本次结果');
+      list(d, 'comments');
+      const page = commentPage('xiaohongshu', { data: d }, note.id);
+      if (page.paginationError) return {...page,nextCursor:null};
       if (more(d) && (!d.cursor || d.cursor === state.cursor))
-        return { items, nextCursor: null, paginationError: 'TikHub 评论分页游标无效，已保存本页并停止请求' };
+        return { ...page, nextCursor: null, paginationError: 'TikHub 评论分页游标无效，已保存本页并停止请求' };
       return {
-        items,
+        ...page,
         nextCursor: more(d)
           ? JSON.stringify({
               cursor: d.cursor,
@@ -302,16 +301,14 @@ export function xhsClient(signal?: AbortSignal, transport: typeof fetch = fetch)
       const url = typeof noteOrUrl === 'string' ? noteOrUrl : noteOrUrl.url;
       if (provider === 'redfox') {
         const d = await call('/story/api/xhsUser/queryWorkDetail', { workLink: url });
-        return { ...redfoxNotes([d])[0], detailState: 'complete' };
+        return detailFor(noteOrUrl,'xiaohongshu',redfoxNotes([d]));
       }
       const d = await tik(
         note?.type === 'video' ? 'get_video_note_detail' : 'get_image_note_detail',
         { share_text: url },
       );
-      const rows = Array.isArray(d) ? d : d.items || d.notes || [d.note || d];
-      const result = tikNotes(rows)[0];
-      if (!result) throw new Error('TikHub 未返回作品详情');
-      return { ...result, detailState: 'complete' };
+      const rows = Array.isArray(d) ? d : d.items || d.notes || (Array.isArray(d.data) ? d.data : [d.note || d]);
+      return detailFor(noteOrUrl,'xiaohongshu',tikNotes(rows));
     },
   };
 }

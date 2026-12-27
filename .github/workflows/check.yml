@@ -15,7 +15,10 @@ jobs:
       - run: npx playwright-core install --with-deps chromium
       - run: npm run test:frontend-release-ui
       - run: node scripts/check-openfind-manual-api-ui.mjs
+      - run: node scripts/check-openfind-live-ui.mjs
       - run: node vendor/openfind/checks/search-scope.ui.mjs
+      - run: node vendor/openfind/checks/session-expiry.ui.mjs
+      - run: node scripts/check-platform-auth-ui.mjs
       - run: node scripts/check-commerce-ui.mjs
       - run: node scripts/check-security-ui.mjs
       - run: node scripts/check-journey-ui.mjs

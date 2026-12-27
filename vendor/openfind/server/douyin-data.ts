@@ -1,3 +1,4 @@
+import { unwrap, detailFor, commentPage, searchPage } from './provider-response.ts';
 import { reserveRequest } from './request-budget.ts';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
@@ -5,7 +6,7 @@ import { z } from 'zod';
 import type { Note, SearchInput } from '../shared/types.ts';
 import { configGet, configSet, encrypt, decrypt } from './store.ts';
 import { getCookie } from './provider.ts';
-import { douyinNotes, platformComments, count, parsePlatformJSON } from './platforms/model.ts';
+import { douyinNotes, count, parsePlatformJSON } from './platforms/model.ts';
 import { apiDate } from './xhs-data.ts';
 
 type Row = Record<string, any>;
@@ -66,7 +67,7 @@ export function requireDouyinComments(platform: string | undefined, mode: string
 }
 export function normalizeRedfoxDouyin(rows: Row[]): Note[] {
   return rows.map((r) => {
-    if (!r.workId) throw new Error('RedFox 抖音作品缺少 workId');
+    if (!r?.workId || !/^[a-zA-Z0-9_-]+$/.test(String(r.workId))) throw new Error('RedFox 抖音作品缺少 workId');
     const image = ['图文', 'image', 'normal', '68'].includes(String(r.workType));
     return {
       id: 'dy:' + r.workId,
@@ -143,23 +144,7 @@ export function douyinClient(signal?: AbortSignal, transport: typeof fetch = fet
       throw new Error(
         `${provider} HTTP ${response.status}，请检查接口权限、密钥和余额；未自动重试`,
       );
-    const root = parsePlatformJSON(await response.text());
-    if (Number(root?.code) !== (provider === 'tikhub' ? 200 : 2000))
-      throw new Error(
-        `${provider} API 错误（${String(root?.code ?? '未知')}），请检查接口权限、密钥和余额`,
-      );
-    let d = root.data;
-    if (!d || typeof d !== 'object' || Array.isArray(d))
-      throw new Error('抖音 API 返回空数据或无效结构');
-    if (provider === 'tikhub') {
-      if (d.status_code != null && Number(d.status_code) !== 0)
-        throw new Error('TikHub 抖音上游请求失败');
-      // Preserve data arrays and sibling cursor/search_id; only unwrap nested objects.
-      if (d.data && !Array.isArray(d.data) && typeof d.data === 'object') d = d.data;
-      if (d.status_code != null && Number(d.status_code) !== 0)
-        throw new Error('TikHub 抖音上游请求失败');
-    }
-    return d;
+    return unwrap(provider, parsePlatformJSON(await response.text()));
   }
   return {
     provider,
@@ -177,10 +162,10 @@ export function douyinClient(signal?: AbortSignal, transport: typeof fetch = fet
           offset: state.offset,
           sortType: { general: '_0', latest: '_2', popular: '_4' }[input.sort],
         });
+        const page = searchPage(rows(d,'list'), row=>normalizeRedfoxDouyin([row])[0], input.noteType);
+        if (page.paginationError) return {...page,nextCursor:null};
         return {
-          items: normalizeRedfoxDouyin(rows(d, 'list')).filter(
-            (n) => input.noteType === 'all' || n.type === input.noteType,
-          ),
+          items:page.items,
           nextCursor: hasMore(d) ? JSON.stringify({ offset: state.offset + 20 }) : null,
         };
       }
@@ -195,12 +180,17 @@ export function douyinClient(signal?: AbortSignal, transport: typeof fetch = fet
         backtrace: state.backtrace,
       });
       const data = rows(d, 'data', 'aweme_list');
-      const items = douyinNotes({ data });
-      if (data.length && !items.length) throw new Error('TikHub 抖音结果中没有可识别的作品');
+      // General search can contain non-work modules. An aweme_list, on
+      // the other hand, is a list of works and every entry must be readable.
+      const works = data === d.aweme_list ? data :
+        data.filter(row => row?.aweme_info || row?.aweme || row?.aweme_id);
+      if (data.length && !works.length) throw new Error('TikHub 抖音结果中没有可识别的作品');
+      const {items,paginationError} = searchPage(works,row=>douyinNotes({data:[row]})[0],input.noteType);
+      if (paginationError) return {items,nextCursor:null,paginationError};
       let next;
       try { next = nextPage(d, state.cursor); } catch(error) { return { items, nextCursor: null, paginationError: (error as Error).message }; }
       return {
-        items: items.filter((n) => input.noteType === 'all' || n.type === input.noteType),
+        items,
         nextCursor:
           next == null
             ? null
@@ -219,31 +209,33 @@ export function douyinClient(signal?: AbortSignal, transport: typeof fetch = fet
         { aweme_id: note.nativeId || note.id.replace(/^dy:/, ''), cursor: previous, count: 20 },
         'GET',
       );
-      const comments = rows(d, 'comments');
-      const items = platformComments('douyin', d, note.id);
-      if (comments.length && !items.length) throw new Error('TikHub 抖音评论字段无法识别');
+      if (d.aweme_id != null && String(d.aweme_id) !== (note.nativeId || note.id.replace(/^dy:/, '')))
+        throw new Error('TikHub 返回的评论作品与请求不一致，未保存本次结果');
+      rows(d, 'comments');
+      const page = commentPage('douyin', d, note.id);
+      if (page.paginationError) return {...page,nextCursor:null};
       let next;
-      try { next = nextPage(d, previous); } catch(error) { return { items, nextCursor: null, paginationError: (error as Error).message }; }
-      return { items, nextCursor: next == null ? null : JSON.stringify({ cursor: next }) };
+      try { next = nextPage(d, previous); } catch(error) { return { ...page, nextCursor: null, paginationError: (error as Error).message }; }
+      return { ...page, nextCursor: next == null ? null : JSON.stringify({ cursor: next }) };
     },
     async detail(noteOrUrl: Note | string): Promise<Note> {
       const url = typeof noteOrUrl === 'string' ? noteOrUrl : noteOrUrl.url;
       if (provider === 'redfox')
-        return { ...normalizeRedfoxDouyin([
+        return detailFor(noteOrUrl,'douyin',normalizeRedfoxDouyin([
           await call('/story/api/dyData/queryWork', { workUrl: url }),
-        ])[0], detailState: 'complete' };
+        ]));
       const d = await call(
         '/api/v1/douyin/app/v3/fetch_one_video_by_share_url',
         { share_url: url },
         'GET',
       );
       const list = d.aweme_list || [d.aweme_detail || d];
-      const note = douyinNotes({ data: list })[0];
-      if (!note)
+      const notes = douyinNotes({ data: list });
+      if (!notes.length)
         throw new Error(
           'TikHub 未返回可访问的抖音作品，可能已删除、私密或存在地区限制；不会自动回退浏览器',
         );
-      return note;
+      return detailFor(noteOrUrl,'douyin',notes);
     },
   };
 }

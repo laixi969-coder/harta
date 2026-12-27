@@ -20,12 +20,14 @@ try{
  const listener=net.createServer();listener.listen(0,'127.0.0.1');await once(listener,'listening');const port=listener.address().port;await new Promise(resolve=>listener.close(resolve));
  server=spawn(process.execPath,[path.join(root,'server.mjs')],{cwd:dir,env:{...process.env,PORT:String(port),HARTA_SETUP_PASSWORD:'browser-only-fixture-password',HARTA_PUBLIC_ORIGIN:'',HARTA_TRUST_PROXY:''},stdio:['ignore','pipe','pipe']});
  await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw new Error('Server exited');})]);
- browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+ browser=await chromium.launch({headless:true,executablePath:process.env.HARTA_BROWSER_EXECUTABLE || (fs.existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':chromium.executablePath())});
  const context=await browser.newContext({viewport:{width:1440,height:1100},reducedMotion:'reduce',extraHTTPHeaders:{origin:`http://127.0.0.1:${port}`}}),origin=`http://127.0.0.1:${port}`;
  const login=await context.request.post(`${origin}/api/login`,{data:{email:'66445039@qq.com',password:'browser-only-fixture-password'}});assert.equal(login.status(),200);
  const unauth=await browser.newContext();assert.equal((await unauth.request.get(`${origin}/api/openfind?customerId=c1`)).status(),401);await unauth.close();
  page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(origin);await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-acq-page=discover]').click();await page.getByRole('heading',{name:'实时搜索与自动获客'}).waitFor();
+ await page.goto(origin);await page.locator('[data-nav=prospecting]').click();await page.locator('#cm-opportunities [data-cm-detail$=":research"] > summary').click();
+ await page.locator('[data-cm=go-prospecting-archive]').click();
+ await page.locator('#cm-tab-search').click();await page.getByRole('heading',{name:'搜索与采集'}).waitFor();
  // Actual Harta action starts the private worker; no manual JSON import is used.
  await page.locator('[data-of=sync]').click();
  await page.locator('.of-panel').getByText(/最近同步/).waitFor();
@@ -47,18 +49,35 @@ try{
   await route.continue();
  });
  const form=page.locator('[data-of-form=search]');await form.locator('[name=keyword]').fill('杭州厨房翻新');await form.locator('[name=platform]').selectOption('douyin');await form.getByRole('button',{name:'一键搜索并采集评论',exact:true}).click();
- await page.locator('.cm-discovery-card').waitFor();assert.equal(workflowRequest.customerId,'c1');assert.equal(workflowRequest.searchLimit,20);
- assert.match(await page.locator('.cm-discovery-card').textContent(),/已读评论 1/);
+ await page.locator('[data-cm-detail$=":of-task-history"] > summary').click();
+ await page.getByRole('button',{name:'继续流程',exact:true}).waitFor();assert.equal(workflowRequest.customerId,'c1');assert.equal(workflowRequest.searchLimit,20);
  await page.getByRole('button',{name:'继续流程',exact:true}).click();await page.getByText(/隔离夹具流程完成/).waitFor();
  const countBefore=await context.request.get(`${origin}/api/acquisition`);const before=(await countBefore.json()).workspace.acquisition.tasks.length;
- await page.locator('[data-of=sync]').click();const countAfter=await context.request.get(`${origin}/api/acquisition`);assert.equal((await countAfter.json()).workspace.acquisition.tasks.length,before);
- await page.getByText('定时采集',{exact:true}).click();const schedule=page.locator('[data-of-form=schedule]');await schedule.locator('[name=keyword]').fill('厨房翻新');await schedule.locator('[name=platform]').selectOption('douyin');await schedule.getByRole('button',{name:'开启定时采集'}).click();
- await page.getByRole('button',{name:'停止定时采集'}).waitFor();await page.getByRole('button',{name:'停止定时采集'}).click();
+ const syncNow=async()=>{
+  const response=page.waitForResponse(r=>r.url().endsWith('/api/openfind') && r.request().method()==='POST' && r.request().postDataJSON().action==='sync');
+  await page.locator('[data-of=sync]').click();
+  assert.ok((await response).ok());
+  await page.waitForFunction(()=>document.querySelector('.of-panel [data-of=sync]')?.disabled===false);
+ };
+ await syncNow();const countAfter=await context.request.get(`${origin}/api/acquisition`);assert.equal((await countAfter.json()).workspace.acquisition.tasks.length,before);
+ await page.locator('.of-panel .of-schedule > summary').click();const schedule=page.locator('.of-panel [data-of-form=schedule]');await schedule.locator('[name=keyword]').fill('厨房翻新');await schedule.locator('[name=platform]').selectOption('douyin');await schedule.getByRole('button',{name:'开启定时采集'}).click();
+ await schedule.getByText('请先连接抖音并核实登录状态').waitFor();
+ // Switch the isolated worker to a local adapter. The schedule never becomes due.
+ const configure=db.prepare('INSERT OR REPLACE INTO config(key,value) VALUES(?,?)');
+ configure.run('douyin.provider','http');configure.run('providerUrl',origin+'/fixture');
+ await syncNow();
+ await schedule.getByRole('button',{name:'开启定时采集'}).click();
+ const stop=page.getByRole('button',{name:'停止定时采集'});
+ await stop.click();
+ await stop.waitFor({state:'detached'});
+ await page.locator('#cm-tab-works').click();
+ assert.match(await page.locator('.cm-discovery-card').textContent(),/已读评论 1/);
  await page.locator('.cm-discovery-card [data-cm=open-source]').click();await page.locator('#cm-prospecting').getByText('想找杭州厨房翻新，多少钱？',{exact:true}).waitFor();
  assert.match(await page.locator('#cm-prospecting').textContent(),/平台实时采集/);
  await page.getByRole('button',{name:'返回视频列表',exact:true}).click();
  await page.locator('#cm-prospecting [data-cm-business]').selectOption('c2');assert.equal(await page.locator('.cm-discovery-card').count(),0);
  await page.locator('#cm-prospecting [data-cm-business]').selectOption('c1');
+ await page.locator('#cm-tab-search').click();
  for(const theme of ['light','dark']){await page.evaluate(v=>document.documentElement.dataset.theme=v,theme);for(const width of [320,375,768,1440]){await page.setViewportSize({width,height:1100});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${theme} ${width} overflow`);}await page.locator('.of-panel').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(output,`live-${theme}.png`)});}
  db.close();await page.getByRole('button',{name:'关闭当前业务引擎'}).click();assert.deepEqual(errors,[]);
  console.log(JSON.stringify({result:'passed',flows:['authenticated private worker','one-click UI dispatch with scoped upstream-store fixture','automatic synchronization without JSON import','checkpoint resume UI','idempotent synchronization','schedule enable/disable','original comment evidence','business isolation','responsive light/dark'],previews:output},null,2));

@@ -294,6 +294,7 @@ async function runJobSteps(job: Job, input: z.infer<typeof searchSchema>, parent
           nextCursor: string | null;
           readId?: string;
           paginationError?: string;
+          skippedComments?: number;
           fetchedAt?: string;
           evidence?: { path: string; filterSelected: string | null; sortType: string | null };
         } = collector
@@ -328,6 +329,7 @@ async function runJobSteps(job: Job, input: z.infer<typeof searchSchema>, parent
                   schemas.comments(job.noteId!),
                   abort.signal,
                 );
+        if (result.skippedComments) log(job, 'INFO', `跳过 ${result.skippedComments} 条无文字评论`);
         readId = result.readId || readId;
         if (job.type === 'search' && result.evidence) {
           job.searchEvidence = { ...result.evidence, sort: input.sort };
@@ -339,7 +341,7 @@ async function runJobSteps(job: Job, input: z.infer<typeof searchSchema>, parent
             );
         }
         if (!collector) recordPlatformSuccess(input.platform);
-        items = result.items.map((x) => ({ ...x, source: 'live' })) as (Note | Comment)[];
+        items = result.items.map((x) => ({ ...x, source: 'live', platform: x.platform ?? input.platform })) as (Note | Comment)[];
         const next: string | null = result.nextCursor;
         if (result.fetchedAt) job.dataFetchedAt = result.fetchedAt;
         try {
@@ -352,6 +354,20 @@ async function runJobSteps(job: Job, input: z.infer<typeof searchSchema>, parent
       abort.signal.throwIfAborted();
       job.received += items.length;
       for (const item of items) {
+        // An adapter may reuse a raw ID for a different platform or post.
+        // Never move an existing customer's evidence to the newly read work.
+        const prior = get<Note | Comment>(job.type === 'search' ? 'notes' : 'comments', item.id);
+        const wrongTarget = item.platform !== input.platform || ('noteId' in item && item.noteId !== job.noteId);
+        const conflict = prior && (
+          (prior.platform && prior.platform !== item.platform) ||
+          (prior.source && prior.source !== item.source) ||
+          ('noteId' in prior && 'noteId' in item && prior.noteId !== item.noteId)
+        );
+        if (wrongTarget || conflict) {
+          paginationError = new Error('记录编号与已保存的来源或作品冲突，已保留原记录并停止采集');
+          cursor = null;
+          continue;
+        }
         if (seen.has(item.id)) { job.duplicates++; continue; }
         seen.add(item.id);
         if (input.limit && job.count >= input.limit) { job.overLimit++; continue; }
@@ -372,8 +388,8 @@ async function runJobSteps(job: Job, input: z.infer<typeof searchSchema>, parent
       job.elapsed = Math.round((Date.now() - started) / 1000);
       log(
         job,
-        'SUCCESS',
-        `${job.type === 'search' ? '作品' : '评论'}第 ${job.pages} 页完成，累计 ${job.count} 条（已去重）`,
+        paginationError ? 'WARN' : 'SUCCESS',
+        `${job.type === 'search' ? '作品' : '评论'}第 ${job.pages} 页${paginationError?'未完整采集':'完成'}，累计 ${job.count} 条（已去重）`,
       );
       if (paginationError) throw paginationError;
       if (!cursor || (input.limit > 0 && job.count >= input.limit)) {
@@ -887,6 +903,7 @@ app.post('/api/douyin-data/test', async (req, res) => {
     },
     null,
   );
+  if (result.paginationError) throw new Error(result.paginationError);
   res.json({
     ok: true,
     count: result.items.length,
@@ -917,6 +934,7 @@ app.post('/api/xhs-data/test', async (req, res) => {
     },
     null,
   );
+  if (result.paginationError) throw new Error(result.paginationError);
   res.json({
     ok: true,
     count: result.items.length,

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { refusal } from '../../../js/contact-boundaries.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { InboxThread, ReplyDraft, NativeInbox, InboxMessage } from '../shared/messages.ts';
@@ -40,14 +41,47 @@ const stableId = (p: Platform, a: string, id: string) =>
     .digest('hex');
 export const isSystemGreeting = (m: InboxMessage) =>
   /^(我们已相互关注，开始聊天吧|我们已互相关注|你们已互相关注|你们已成为好友)/.test(m.text);
-const optedOut = (text: string) =>
-  /别再联系|不要再联系|别发了|不要发了|不需要.{0,5}联系/.test(text);
 function assertContact(t: InboxThread) {
   if (t.leadId && !get<Lead>('leads', t.leadId))
     throw new Error('关联原线索已删除，请解除关联后继续');
   if (t.stopped || (t.leadId && readCase(t.leadId).stopped))
     throw new Error('已停止联系，不能生成或发送');
   if (t.leadId && restricted(t.leadId)) throw new Error('敏感主题线索不用于个人营销联系');
+}
+function peerRefused(messages: InboxMessage[]) {
+  return messages.some(m => m.direction === 'incoming' && refusal(m.text));
+}
+
+// The merchant may link the conversation before or after reading it.
+function syncLinkedMessages(t: InboxThread) {
+  if (!t.leadId) return;
+  const lead = get<Lead>('leads', t.leadId);
+  if (!lead || lead.source !== 'live' || (lead.platform || 'xiaohongshu') !== t.platform ||
+      lead.authorId !== (t.peerId || t.nativeId)) return;
+  const record = readCase(t.leadId);
+  const seen = new Set(record.events.map(e => e.id));
+  const at = new Date().toISOString();
+  const additions = t.messages.flatMap(m => {
+    const id = `im:${t.id}:${m.nativeId}`;
+    if (!m.nativeId || isSystemGreeting(m) || m.kind !== 'text' || !m.text.trim() || seen.has(id)) return [];
+    seen.add(id);
+    return [{
+      id, kind: m.direction, channel: 'message' as const, content: m.text, createdAt: at,
+      platformMessage: {
+        platform: t.platform, accountId: t.accountId, threadId: t.id,
+        messageId: m.nativeId, timeLabel: m.timeLabel,
+      },
+    }];
+  });
+  if (!additions.length && (!t.peerOptedOut || record.stopped)) return;
+  put<SalesCase>('salesCases', {
+    ...record, events: [...record.events, ...additions],
+    revision: record.revision + 1, updatedAt: at,
+    ...(t.peerOptedOut ? {
+      stopped: true, nextFollowUp: '', nextAction: '停止主动联系',
+      stage: record.stage === 'won' ? 'won' : 'lost',
+    } : {}),
+  });
 }
 export function mergeNative(data: NativeInbox): InboxThread[] {
   if (!data.accountId) throw new Error('没有可验证的登录身份');
@@ -57,6 +91,9 @@ export function mergeNative(data: NativeInbox): InboxThread[] {
     const selected = data.selected?.nativeId === row.nativeId ? data.selected.messages : undefined;
     const messages = selected || old?.messages || [];
     const changed = selected && transcriptHash(messages) !== transcriptHash(old?.messages || []);
+    if (old?.peerId && row.peerId && old.peerId !== row.peerId)
+      throw new Error('平台会话用户身份变化，请重新核实');
+    const peerOptedOut = !!old?.peerOptedOut || peerRefused(old?.messages || []) || peerRefused(messages);
     const next: InboxThread = {
       ...old,
       id,
@@ -73,8 +110,8 @@ export function mergeNative(data: NativeInbox): InboxThread[] {
       revision: (old?.revision || 0) + (changed ? 1 : 0),
       watching: false,
       autoSuggest: false,
-      stopped:
-        old?.stopped || !!selected?.some((m) => m.direction === 'incoming' && optedOut(m.text)),
+      peerOptedOut,
+      stopped: old?.stopped || peerOptedOut,
       syncedAt: new Date().toISOString(),
       error: selected ? '' : old?.error || '',
     };
@@ -84,53 +121,8 @@ export function mergeNative(data: NativeInbox): InboxThread[] {
         (d) => d.threadId === id && d.status === 'pending',
       ))
         put('replyDrafts', { ...d, status: 'stale' });
-      if (next.leadId) {
-        const record = readCase(next.leadId);
-        const additions = messages.filter(
-          (m) =>
-            !isSystemGreeting(m) &&
-            m.kind === 'text' &&
-            !record.events.some((e) => e.id === `im:${id}:${m.nativeId}`),
-        );
-        if (additions.length) {
-          const optout = additions.some(
-            (m) =>
-              m.direction === 'incoming' &&
-              /别再联系|不要再联系|别发了|不要发了|不需要.{0,5}联系/.test(m.text),
-          );
-          put<SalesCase>('salesCases', {
-            ...record,
-            events: [
-              ...record.events,
-              ...additions.map((m) => ({
-                id: `im:${id}:${m.nativeId}`,
-                kind: m.direction,
-                channel: 'message' as const,
-                content: m.text,
-                createdAt: new Date().toISOString(),
-                platformMessage: {
-                  platform: data.platform,
-                  accountId: data.accountId,
-                  threadId: id,
-                  messageId: m.nativeId,
-                  timeLabel: m.timeLabel,
-                },
-              })),
-            ],
-            revision: record.revision + 1,
-            updatedAt: new Date().toISOString(),
-            ...(optout
-              ? {
-                  stopped: true,
-                  nextFollowUp: '',
-                  nextAction: '停止主动联系',
-                  stage: record.stage === 'won' ? 'won' : 'lost',
-                }
-              : {}),
-          });
-        }
-      }
     }
+    if (selected) syncLinkedMessages(next);
     return next;
   });
 }
@@ -212,12 +204,16 @@ router.put('/inbox/threads/:id', async (req, res) => {
     )
       throw new Error('只能关联同平台且用户标识完全一致的真实线索，昵称匹配无效');
   }
+  const peerOptedOut = !!t.peerOptedOut || peerRefused(t.messages);
   const next = {
     ...t,
     ...input,
+    peerOptedOut,
+    stopped: input.stopped || peerOptedOut,
     leadId: input.leadId === undefined ? t.leadId : input.leadId || undefined,
     revision: t.revision + 1,
   };
+  syncLinkedMessages(next);
   put('inboxThreads', next);
   res.json(next);
 });

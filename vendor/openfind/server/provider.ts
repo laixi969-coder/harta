@@ -4,8 +4,11 @@ import { Agent, fetch, type Dispatcher } from 'undici';
 import { parseDataEndpoint, readDataText } from '../../../lib/data-endpoint.mjs';
 import { publicLookup } from '../../../lib/recon.mjs';
 import { db, configGet, configSet, decrypt, encrypt } from './store.ts';
+// The custom HTTP adapter only serves Douyin. Bare legacy IDs remain valid,
+// but a namespaced XHS record must never enter this collection.
+const douyinId = z.string().trim().min(1).refine(id => !id.startsWith('xhs:'));
 const noteSchema = z.object({
-  id: z.string().min(1),
+  id: douyinId,
   title: z.string(),
   body: z.string(),
   author: z.string(),
@@ -22,21 +25,27 @@ const noteSchema = z.object({
   url: z.string(),
 });
 const commentSchema = z.object({
-  id: z.string().min(1),
+  id: douyinId,
+  platform: z.literal('douyin').optional(),
   noteId: z.string().min(1),
-  parentId: z.string().nullable(),
+  parentId: douyinId.nullable(),
   author: z.string(),
   authorId: z.string(),
-  body: z.string(),
+  body: z.string().refine(value => Boolean(value.trim())),
   region: z.string(),
   createdAt: z.string(),
   likes: z.number(),
 });
+const page = z.object({
+  ok: z.literal(true).optional(),
+  success: z.literal(true).optional(),
+  nextCursor: z.string().nullable(),
+  paginationError: z.string().nullish().transform(value => value ? '数据服务未能完成分页，已保留本页结果' : undefined),
+});
 export const schemas = {
-  search: z.object({ items: z.array(noteSchema), nextCursor: z.string().nullable() }),
-  comments: (noteId: string) => z.object({
+  search: page.extend({ items: z.array(noteSchema) }),
+  comments: (noteId: string) => page.extend({
     items: z.array(commentSchema.extend({ noteId: z.literal(noteId) })),
-    nextCursor: z.string().nullable(),
   }),
   health: z.object({
     ok: z.literal(true),

@@ -27,7 +27,11 @@ export function reachableAt(lead,now=Date.now()){
   return Number.isFinite(first)?first:0;
 }
 
-const refusal = value => /(?:别|不要|不再|停止|禁止|不用).{0,5}(?:联系|打扰|推销|发消息|私信)|(?:不要|别)再发|退订|拉黑/.test(value);
+// Apply the same contact preference before and after linking a platform thread.
+export function refusal(value) {
+  const text = String(value ?? '').replace(/特别|分别|区别|识别|差别|类别/g,'');
+  return /(?:别|不要|不再|停止|禁止|不用|不需要).{0,5}(?:联系|打扰|推销|发消息|私信)|(?:不要|别)(?:再发|发了)|退订|拉黑/.test(text);
+}
 const restoredAt = lead => (lead.events || []).reduce((last,e) =>
   e.type==='unblock' && isRealEvidence(e) ? Math.max(last,Date.parse(e.at)||0) : last,0);
 

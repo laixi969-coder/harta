@@ -65,7 +65,8 @@ export function count(x: unknown): number {
 }
 function date(x: unknown) {
   const n = Number(x);
-  return n > 0 ? new Date(n < 1e12 ? n * 1000 : n).toISOString() : '';
+  const d = new Date(n < 1e12 ? n * 1000 : n);
+  return n > 0 && Number.isFinite(d.getTime()) ? d.toISOString() : '';
 }
 function image(x: unknown): string {
   const v = obj(x);
@@ -163,37 +164,51 @@ export function platformComments(
   payload: unknown,
   noteId: string,
   parentId: string | null = null,
+  issues = { invalid: 0, skippedComments: 0 },
 ): Comment[] {
   const root = obj(payload);
   const data = platform === 'xiaohongshu' ? obj(root.data) : root;
   const list = data.comments || [];
   const prefix = platform === 'xiaohongshu' ? 'xhs:' : 'dy:';
   const result: Comment[] = [];
-  for (const c of list) {
+  const target = noteId.startsWith(prefix) ? noteId.slice(prefix.length) : noteId;
+  for (const row of list) {
+    const c = obj(row);
     const user = obj(c.user_info || c.user);
-    const native = String(c.id || c.cid || '');
-    if (!native) continue;
+    const native = String(platform==='douyin' ? c.cid || c.id || '' : c.id || c.cid || '');
+    const origin = platform==='douyin' ? c.aweme_id : c.note_id;
+    const body = c.content || (c.text ?? c.content);
+    if (!/^[a-zA-Z0-9_-]+$/.test(native) || typeof body!=='string' ||
+        (origin!=null && String(origin)!==target)) {
+      issues.invalid++;
+      continue;
+    }
     const id = prefix + native;
-    result.push({
+    // A media-only parent can have useful text replies.
+    if (!body.trim()) issues.skippedComments++;
+    else result.push({
       id,
       noteId,
       parentId: parentId || (c.reply_id && c.reply_id !== '0' ? prefix + c.reply_id : null),
       author: String(user.nickname || user.nick_name || ''),
       authorId: String(user.user_id || user.sec_uid || user.uid || ''),
-      body: String(c.content || c.text || ''),
+      body,
       region: String(c.ip_location || c.ip_label || ''),
       createdAt: date(c.create_time),
       likes: count(c.like_count || c.digg_count),
       source: 'live',
       platform,
     });
-    for (const child of c.sub_comments || c.reply_comment || []) {
+    const replies = c.sub_comments || c.reply_comment || [];
+    if (!Array.isArray(replies)) { issues.invalid++; continue; }
+    for (const child of replies) {
       result.push(
         ...platformComments(
           platform,
           platform === 'xiaohongshu' ? { data: { comments: [child] } } : { comments: [child] },
           noteId,
           id,
+          issues,
         ),
       );
     }
@@ -205,7 +220,9 @@ export function responseMore(platform: Platform, payload: unknown): boolean | un
   const d = platform === 'xiaohongshu' ? obj(r.data) : r;
   const v = d.has_more ?? d.hasMore;
   if (v === undefined) return undefined;
-  return !!v;
+  if ([true,1,'1','true'].includes(v)) return true;
+  if ([false,0,'0','false'].includes(v)) return false;
+  return undefined;
 }
 
 /** XHS v2 places the active sort in filters while the legacy top-level sort stays general. */

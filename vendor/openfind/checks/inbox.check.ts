@@ -367,3 +367,50 @@ test('Native entry points cannot send, fill or publish even when called directly
     await assert.rejects(action({} as any), /代发与代填已取消/);
   }
 });
+
+test('Binding after a real reply imports history once, even across reconnects', async () => {
+  const data = native('late-link', [msg('g', '我们已互相关注'), msg('ask')]);
+  const t = mergeNative(data)[0];
+  put('leads', { id: 'late', source: 'live', platform: data.platform, authorId: 'peer' });
+  const bind = (revision: number, leadId: string) => req('/inbox/threads/' + t.id,
+    { revision, watching: false, autoSuggest: false, stopped: false, leadId }, 'PUT');
+  const first = await bind(t.revision, 'late');
+  assert.equal(first.status, 200);
+  const record = () => get<import('../shared/sales.ts').SalesCase>('salesCases', 'late');
+  assert.deepEqual(record()?.events.map(e => e.content), ['需要一个蓝色花瓶']);
+  const rev = record()?.revision;
+  const unlinked = await bind((await first.json()).revision, '');
+  await bind((await unlinked.json()).revision, 'late');
+  mergeNative(data);
+  assert.equal(record()?.revision, rev);
+  assert.equal(record()?.events.length, 1);
+});
+
+test('An explicit refusal survives a shortened transcript and a later link with stopped=false', async () => {
+  const data = native('delayed-stop', [msg('stop', '别再联系我了')]);
+  data.threads[0].peerId = 'refusing-peer';
+  const t = mergeNative(data)[0];
+  data.selected!.messages = [msg('last', '谢谢')];
+  const newer = mergeNative(data)[0];
+  put('leads', { id: 'refusal', source: 'live', platform: data.platform, authorId: 'refusing-peer' });
+  const link = await req('/inbox/threads/' + t.id,
+    { revision: newer.revision, watching: false, autoSuggest: false, stopped: false, leadId: 'refusal' }, 'PUT');
+  assert.equal(link.status, 200);
+  const linked = await link.json();
+  assert.equal(linked.stopped, true);
+  assert.equal(get<import('../shared/sales.ts').SalesCase>('salesCases', 'refusal')?.stopped, true);
+  const draft = await req('/inbox/threads/' + t.id + '/drafts', {revision: linked.revision, text: '继续跟进'});
+  assert.match((await draft.json()).error, /停止联系/);
+});
+
+test('Inbox and CRM agree on contact refusals without treating a request to call as an opt-out', async () => {
+  const { refusedContact } = await import('../../../js/contact-boundaries.js');
+  for (const text of ['退订', '请停止私信', '不要发了', '不需要再联系']) {
+    const t = mergeNative(native('refusal-' + text, [msg('1', text)]))[0];
+    assert.ok(t.stopped);
+    assert.ok(refusedContact({}, [], [{text,direction:'inbound'}]));
+  }
+  const text = '特别希望你联系我';
+  assert.equal(mergeNative(native('request', [msg('2', text)]))[0].stopped, false);
+  assert.equal(refusedContact({}, [], [{text,direction:'inbound'}]), false);
+});

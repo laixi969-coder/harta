@@ -34,6 +34,14 @@ try {
   if(task.results.length!==2 || state.signals.some(s=>s.sourceType!=='search_summary' || s.status!=='pending'))throw Error('平台结果或待核实状态不正确');
   const summary=task.results.map(r=>({platform:r.platform,status:r.status,added:r.coverage?.added??null,warning:!!r.warning,provider:r.provider}));
   await page.locator('[data-persist=tasks] > summary').click();await page.locator('.acq-task').first().getByRole('button',{name:'查看任务详情'}).click();await page.getByText('搜索摘要，未读取站内评论',{exact:false}).first().waitFor({timeout:20000});
+  const warnings=task.results.map(r=>r.error||r.warning).filter(Boolean);
+  for(const warning of warnings)await page.locator('#acq-task-detail').getByText(warning,{exact:false}).first().waitFor();
+  if(['partial','failed'].includes(task.status)){
+    await page.locator('[data-nav=prospecting]').click();
+    const panel=page.locator('#cm-opportunities [data-cm-detail$=":public-status"]');
+    await panel.locator('summary').first().click();
+    for(const warning of warnings)await panel.getByText(warning,{exact:false}).first().waitFor();
+  }
   process.stdout.write(JSON.stringify({result:task.status,platforms:summary,snippets:state.signals.length,contacts:state.leads.length})+'\n');
 } finally {
   if(browser)await browser.close();if(proc && proc.exitCode===null && proc.signalCode===null){proc.kill('SIGTERM');await Promise.race([once(proc,'exit'),new Promise(resolve=>setTimeout(resolve,5000))]);if(proc.exitCode===null && proc.signalCode===null)proc.kill('SIGKILL');}

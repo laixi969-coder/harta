@@ -36,6 +36,7 @@ interface Session {
   context: BrowserContext;
   page: Page;
   state: PlatformConnection;
+  guest?: boolean;
 }
 interface ReadRun {
   id: string;
@@ -75,13 +76,28 @@ export function connection(platform: Platform): PlatformConnection {
     }
   );
 }
+function platformPage(platform: Platform, url: string) {
+  const { protocol, hostname } = new URL(url);
+  const domain = platform === 'douyin' ? 'douyin.com' : 'xiaohongshu.com';
+  return protocol === 'https:' && (hostname === domain || hostname.endsWith('.' + domain));
+}
+
+function signedOut(s: Session) {
+  const { accountId, accountName, ...state } = s.state;
+  s.state = { ...state, status: 'awaiting_login', message: '等待你完成扫码登录',
+    url: s.page.url(), checkedAt: new Date().toISOString() };
+  const key = 'browserAccount:' + state.platform;
+  if (configGet(key)) configSet(key, '');
+  return s.state;
+}
+
 function verified(s: Session, id: string, name: string) {
   if (!id || s.state.status === 'challenge') return;
   s.state = {
     ...s.state,
     status: 'ready',
     accountId: id,
-    accountName: name || s.state.accountName || platformNames[s.state.platform] + '账号',
+    accountName: name || (id === s.state.accountId && s.state.accountName) || platformNames[s.state.platform] + '账号',
     message: '已验证平台登录身份',
     checkedAt: new Date().toISOString(),
   };
@@ -97,20 +113,23 @@ function verified(s: Session, id: string, name: string) {
 }
 async function observeIdentity(s: Session, response: Response) {
   const u = response.url();
-  if (
-    !/\/user\/me(?:\?|$)|\/user\/selfinfo|\/user\/profile\/self\/|\/web\/api\/media\/user\/info(?:\/|\?|$)/.test(
-      u,
-    )
-  )
+  if (!platformPage(s.state.platform, u) ||
+      !/\/user\/(?:me|selfinfo|profile\/self)\/?$|\/web\/api\/media\/user\/info\/?$/.test(new URL(u).pathname))
     return;
   try {
-    const root = await response.json();
+    const root = parsePlatformJSON(await response.text());
+    if (sessions.get(s.state.platform) !== s || !platformPage(s.state.platform, s.page.url())) return;
     const d = root.data || root;
     const user = d.basic_info || d.user || d.user_info || d;
     const id = user.user_id || user.userId || user.uid || user.sec_uid;
-    if (root.success === false || (root.status_code && root.status_code !== 0) || d.guest === true)
+    if (d.guest === true || user.guest === true) {
+      s.guest = true;
+      if (s.state.status !== 'challenge') signedOut(s);
       return;
-    verified(s, String(id || ''), String(user.nickname || user.nick_name || ''));
+    }
+    if (root.success === false || (root.status_code != null && String(root.status_code) !== '0') || !id) return;
+    s.guest = false;
+    verified(s, String(id), String(user.nickname || user.nick_name || ''));
   } catch {}
 }
 export async function openLogin(platform: Platform): Promise<Session> {
@@ -221,16 +240,15 @@ export async function checkLogin(platform: Platform) {
         };
       }
       const nodes = [...document.querySelectorAll<HTMLAnchorElement>('a[href*="/user/"]')];
-      const mine = nodes.find(
-        (a) => (a.textContent || '').trim() === '我' || a.getAttribute('aria-label') === '我',
-      );
+      const mine = nodes.find(a => a.getClientRects().length > 0 && a.origin === location.origin &&
+        /^\/user\/[a-zA-Z0-9_-]+\/?$/.test(a.pathname) &&
+        ((a.textContent || '').trim() === '我' || a.getAttribute('aria-label') === '我'));
       return {
-        id: mine?.href.split('/user/')[1]?.split('?')[0] || '',
+        id: mine?.pathname.split('/')[2] || '',
         name: '抖音账号',
         guest: undefined,
       };
     }, platform);
-    if (identity.id && identity.guest !== true) verified(s, identity.id, identity.name);
     if (p.url().startsWith('chrome-error:')) {
       s.state = {
         ...s.state,
@@ -241,16 +259,14 @@ export async function checkLogin(platform: Platform) {
       };
       return s.state;
     }
+    // A logged-out header can coexist with the previous user's cached profile.
+    const loginVisible = await p.getByRole('button', { name: '登录', exact: true }).first().isVisible();
+    if (!platformPage(platform, p.url()) || loginVisible || identity.guest === true || s.guest)
+      return signedOut(s);
+    if (identity.id) verified(s, identity.id, identity.name);
     if (s.state.status !== 'ready') {
-      // Identity may be verified by a response while the DOM check is awaiting.
-      if (connection(platform).status === 'ready') return connection(platform);
-      s.state = {
-        ...s.state,
-        status: 'awaiting_login',
-        message: '等待你完成扫码登录',
-        url: p.url(),
-        checkedAt: new Date().toISOString(),
-      };
+      s.state = { ...s.state, status: 'awaiting_login', message: '等待你完成扫码登录',
+        url: p.url(), checkedAt: new Date().toISOString() };
     }
   } catch {
     s.state = {
@@ -356,7 +372,7 @@ function attachRead(run: ReadRun) {
         firstKeys: Array.isArray(payload.data) ? Object.keys(payload.data[0] || {}) : [],
         hasMore: payload.has_more,
       };
-      if (payload.success === false || (payload.status_code && payload.status_code !== 0)) {
+      if (payload.success === false || (payload.status_code != null && String(payload.status_code) !== '0')) {
         run.error = '平台返回验证或请求错误，请在浏览器中检查登录状态';
         return;
       }
