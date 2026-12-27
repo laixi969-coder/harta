@@ -44,11 +44,11 @@ export function safeUrl(url: string) {
   return /^https?:\/\//.test(url) ? url : undefined;
 }
 
-export async function downloadExport(kind: string, format: 'json' | 'csv', ids: string[]) {
+export async function downloadExport(kind: string, format: 'json' | 'csv', ids: string[], workflowId?: string) {
   const response = await fetch(apiUrl('/export/' + kind), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids, format }),
+    body: JSON.stringify({ ids, format, workflowId }),
   });
   if (!response.ok) throw new Error((await response.json()).error || '导出失败');
   saveFile(await response.blob(), `harta-${kind}.${format}`);

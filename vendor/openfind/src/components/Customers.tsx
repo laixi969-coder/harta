@@ -122,12 +122,14 @@ export function Comments() {
       return;
     }
     try {
-      const r = await api<{ added: number; restricted?: number }>('/leads/collect', {
+      const r = await api<{ added: number; restricted?: number; excluded?: number }>('/leads/collect', {
         commentIds: ids,
       });
       await refresh();
       notify(
-        r.restricted
+        r.excluded
+          ? `已保存 ${r.added} 条，跳过 ${r.excluded + (r.restricted || 0)} 条作者回复、推广、已结束或受限内容`
+          : r.restricted
           ? `已保存 ${r.added} 条；${r.restricted} 条涉及敏感主题，不建立个人营销画像`
           : r.added
             ? `已保存 ${r.added} 位候选，请继续核实需求；重复候选已去重`
@@ -639,7 +641,7 @@ export function Comments() {
               </button>
               <button
                 className="btn primary"
-                disabled={assessment(focused).stage === 'restricted'}
+                disabled={assessment(focused).exclusions.length > 0}
                 onClick={() => void saveLeads([focused.id])}
               >
                 <UserPlus size={14} />
@@ -1017,7 +1019,7 @@ export function Leads() {
               <button
                 className="btn primary"
                 disabled={saving}
-                onClick={() => void update(focused.id, { memo, outreach })}
+                onClick={() => void update(focused.id, { memo, outreach, commentId:focused.commentId })}
               >
                 {saving ? (
                   <Busy />

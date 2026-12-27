@@ -391,3 +391,48 @@ test('Live shortlist uses business evidence before vague links, preserving exclu
   qualify(w);
   assert.deepEqual(w.leadIds.map(id=>get<{commentId:string}>('leads',id)?.commentId),['rank-1','rank-0']);
 });
+
+test('candidate display, export and review keep the selected comment when a later batch updates the same contact',async()=>{
+  const {qualify,reviewWorkflowQualification}=await import('../server/workflows.ts');
+  const {workflowLeads}=await import('../server/domain.ts');
+  const n=note('repeat-work'), first=createWorkflow(input), second=createWorkflow(input);
+  const early={...comment(n,'earlier','周五能安排安装吗'),createdAt:new Date(Date.now()-60000).toISOString()};
+  const late={...comment(n,'later','这张沙发怎么购买，求链接'),authorId:early.authorId};
+  put('notes',n);
+  for(const [flow,c] of [[first,early],[second,late]] as const){
+    put('comments',c);
+    flow.selectedNoteIds=[n.id];flow.commentIds=[c.id];
+    qualify(flow);
+  }
+  const rows=(flow:AcquisitionWorkflow)=>workflowLeads(flow,all('leads'),all('comments'),all('notes'));
+  assert.equal(first.leadIds.length,1);
+  assert.deepEqual(first.leadIds,second.leadIds);
+  assert.equal(rows(first)[0].content,early.body);
+  assert.equal(rows(second)[0].content,late.body);
+  assert.match(rows(second)[0].outreach,/这张沙发/);
+  assert.doesNotMatch(rows(second)[0].outreach,/周五/);
+  await reviewWorkflowQualification(first);
+  assert.deepEqual(first.qualificationReview?.originalCommentIds,[early.id]);
+  assert.deepEqual(first.qualificationReview?.addedCommentIds,[]);
+  assert.equal(rows(first)[0].commentId,early.id);
+  put('comments',{...comment(n,'decided','已经找了别家'),authorId:early.authorId,parentId:early.id});
+  assert.deepEqual(rows(first),[]);
+  assert.equal(rows(second)[0].commentId,late.id);
+});
+
+test('edited CRM drafts stay with their quote instead of moving to a new inquiry',async()=>{
+  const {qualify}=await import('../server/workflows.ts');
+  const {workflowLeads}=await import('../server/domain.ts');
+  const work=note('edited-draft'), flow=createWorkflow(input);
+  const c={...comment(work,'draft-a','哪里买'),createdAt:new Date(Date.now()-5000).toISOString()};
+  put('notes',work);put('comments',c);
+  flow.selectedNoteIds=[work.id];flow.commentIds=[c.id];qualify(flow);
+  const saved=get<import('../shared/types.ts').Lead>('leads',flow.leadIds[0])!;
+  put('leads',{...saved,outreach:'只给第一条的手写回复'});
+  const next={...comment(work,'draft-b','周三能安排上门吗'),authorId:c.authorId};
+  put('comments',next);flow.commentIds=[next.id];qualify(flow);
+  const result=workflowLeads(flow,all('leads'),all('comments'),all('notes'))[0];
+  assert.equal(result.commentId,next.id);
+  assert.match(result.outreach,/周三/);
+  assert.equal(get<typeof saved>('leads',saved.id)?.outreach,'只给第一条的手写回复');
+});

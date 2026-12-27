@@ -1,3 +1,4 @@
+import { serviceRequest } from './service-intent.js';
 // Keep independent refusals and actual purchases in the same message.
 const conditionalDecline=/(?:如果|假如|要是|倘若|万一|若是)[^。！？!?\n]{1,40}?(?:就|那)(?:算了|(?:先|暂时)?不(?:买|订|签|下单|考虑)了?)/g;
 export const withoutConditionalDecision = text => text.replace(conditionalDecline,clause=>clause.replace(/(?:算了|不(?:买|订|签|下单|考虑)了?)$/,''));
@@ -13,19 +14,21 @@ export function priceInquiry(value) {
 }
 
 // Shared by platform acquisition, saved evidence and the review queue.
-export function demandLanguage(value = '') {
-  const text = String(value);
-  const resolved = /(?:已经|刚刚|刚|早就|已)(?:买到|买了|买好|购买|下单|预约|解决|找到|选好)|买好了|问题解决了|(?:^|[，,。！!\s])解决了(?:$|[，,。！!\s])|不用了|不需要了|不买了|不想买|不打算买|不要链接|不用给.{0,2}链接|不问价|已成交|先不签了|暂不签约|(?:已经|已|决定)(?:选了?|定了?|订了?|找了?|买了?)(?:别家|其他家|另一家)/.exec(withoutConditionalDecision(text));
-  const seller = /加我|私我|看我主页|看主页|欢迎来店|源头工厂|承接批量|厂家直销|我这有(?:货|现货|售|卖|提供)|我家有(?:货|现货|售|卖|提供)|专业代办|专业承接|招代理|招商加盟|有的亲|发给你链接/.exec(text);
+export function demandLanguage(value = '', context = '') {
+  const text = String(value).normalize('NFKC');
+  const inquiry=serviceRequest(text,context);
+  const resolved = /(?:已经|刚刚|刚|早就|已)(?:买到|买了|买好|购买|下单|预约|解决|找到|选好)|买好了|问题解决了|(?:^|[，,。！!\s])解决了(?:$|[，,。！!\s])|不用了|不需要了|(?:挑|选|订|定)了(?:一|另)?家(?:合适的|合适|靠谱的)?(?:医院|诊所|店|公司|机构|服务商)|(?:取消|不想|不用|不准备|不打算)(?:再|提前)?预约|预约(?:过了|好了|成功|.{0,5}(?:怎么|如何)取消)|(?:不准备|不打算|不想)做了|不买了|不想买|不打算买|不要链接|不用给.{0,2}链接|不问价|已成交|先不签了|暂不签约|(?:已经|已|决定)(?:选了?|定了?|订了?|找了?|买了?)(?:别家|其他家|另一家)/.exec(withoutConditionalDecision(text));
+  const seller = /加我|私我|私信我|(?:帮大家|帮你|帮您)预约|(?:^|本店|我这)支持预约(?![吗么嘛?])|预约的.{0,4}(?:找我|联系我)|看我主页|看主页|欢迎来店|源头工厂|承接批量|厂家直销|我这有(?:货|现货|售|卖|提供)|我家有(?:货|现货|售|卖|提供)|专业代办|专业承接|(?:欢迎|本店|我们店).{0,5}预约|招代理|招商加盟|有的亲|发给你链接/.exec(text);
+  const reported = /(?:[他她]们?|朋友|邻居|同事)(?:问|说).{0,10}(?:怎么预约|如何预约|想预约|要预约)/.exec(text);
   const purchasePath = /链接.{0,3}(?:给|发)(?:我|一个|个|一下)|(?:有|给|发).{0,4}链接(?:吗|么|[?？])|(?:求|蹲)个?链接|(?:在)?哪(?:里|儿)?买(?:的)?|怎么预约|如何预约|怎么买|想订|想下单|求联系方式|怎么联系|(?:在哪个|在哪家)医院|(?:约|订)(?:的)?哪家/.exec(text);
   const priceOnly = priceInquiry(text);
   const provider = /(?:有(?:没有)?(?:人|师傅|商家|团队|公司)(?:能|会|可以)?|谁能)(?:做|接单?|修|装|上门)(?:吗|么|[?？])/u.exec(text);
   const project = provider && /(?:(?:换|修|安装|翻新|定制|改造|清洗|搬运|设计|改装)[\p{L}\d]{1,16}|[\p{L}\d]{2,16}(?:更换|维修|安装|翻新|定制|改造|清洗|搬运|设计|改装))[，,。\s]*$/u.exec(text.slice(0,provider.index));
   const seekingService = project && [project[0]+provider[0]];
   const scenario = seekingService || /(?:想|要|需要|打算|能不能|能否).{0,10}(?:改造|换|改装|定制|上门|送达|安装|维修).{0,18}(?:吗|[?？]|能|可以|时间)|(?:能|可以|适合|支持).{0,8}(?:装下|放下|放进去|容纳|兼容|适配|送到|到货|上门|单独改|单独换|发货|赶上).{0,20}(?:吗|么|[?？]|今天|明天)|(?:单独|只)(?:拆换|改装|更换|维修|换).{0,10}(?:行不行|可以吗|能做吗|能接吗)|(?:有没有|求|想找|推荐).{0,14}(?:靠谱|替代|平替|换一家|师傅|能接单)|(?:换一家|找替代|求平替|求购|求助.{0,12}推荐)/.exec(text);
-  const demand = scenario || purchasePath || (priceOnly && [text]) || /多少钱|花多少|花了多少|求报价|报价多少|什么价|多少价|问价|价格多少|预算|费用多少|怎么收费|想买|想做|想订|想了解|准备买|准备装修|求推荐|想找|求购|需要一个|需要一套|哪里有卖|还没买|(?:看|选|去|找)(?:哪家|哪个|哪里|哪儿)|(?:有|求).{0,6}(?:推荐|靠谱)|\d+(?:\.\d+)?\s*(?:w|万|元|块).{0,8}(?:吗|么|[?？])/i.exec(text);
+  const demand = scenario || purchasePath || (inquiry && [text]) || (priceOnly && [text]) || /多少钱|花多少|花了多少|求报价|报价多少|什么价|多少价|问价|价格多少|预算|费用多少|怎么收费|想买|想做|想订|想了解|准备买|准备装修|求推荐|想找|求购|需要一个|需要一套|哪里有卖|还没买|(?:看|选|去|找)(?:哪家|哪个|哪里|哪儿)|(?:有|求).{0,6}(?:推荐|靠谱)|\d+(?:\.\d+)?\s*(?:w|万|元|块).{0,8}(?:吗|么|[?？])/i.exec(text);
   const urgent = /今天|明天|这周|本周|近期|最近|下周|急需|着急|马上|急急/.exec(text);
-  return { resolved, seller, purchasePath, demand, urgent, scenario, priceOnly };
+  return { resolved, seller, reported, purchasePath, demand, urgent, scenario, priceOnly, inquiry };
 }
 
 export function demandTime(createdAt, now = Date.now()) {

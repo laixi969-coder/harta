@@ -3,6 +3,7 @@ import { isRealEvidence } from './evidence-kind.js';
 import { contactIdentity, conversationHold, routes, reachableAt } from './contact-boundaries.js';
 import { unansweredMessages,messageTime,replyBeforeInquiry } from './conversation-state.js';
 import { COMMITMENT, qualificationDirectory } from './lead-qualification.js';
+import { careRequest } from './service-intent.js';
 import { demandLanguage } from './demand-rules.js';
 
 const commitments={
@@ -16,6 +17,7 @@ const commitments={
 export function followupGuide(lead,scope,policy,question,matchScope){
   if(lead.doNotContact || scope?.code==='blocked')return null;
   const quote=question?.text||scope?.sources?.[0]?.text||'';
+  if(careRequest(quote))return {step:'交由专业人员核实求助需求，暂停营销跟进。'};
   const hold=conversationHold(quote);
   if(hold==='service'||scope?.code==='service')return {step:'先由人工核对售后事项和处理进度，暂停推荐。'};
   if(hold==='paused'||['paused','closed','won','unfit'].includes(scope?.code))return null;
@@ -34,6 +36,7 @@ export function followupGuide(lead,scope,policy,question,matchScope){
   const language=demandLanguage(quote);
   if(language.resolved)return {step:'先确认原问题是否已经解决，暂停推进。'};
   if(question?.intake?.preferred)return {step:'核对客户希望的时段是否可用，双方确认后再登记预约。',target};
+  if(language.inquiry)return {step:language.inquiry.step,target};
   if(language.priceOnly || /多少钱|报价|收费|价格/.test(quote))
     return {step:'先说明已核实的计价方式和包含项，缺少影响报价的规格时再询问。',target};
   if(/上门|送到|到货|赶上|能来|工期|几天/.test(quote))

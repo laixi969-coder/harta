@@ -1,3 +1,4 @@
+import { careRequest } from './service-intent.js';
 import { withoutConditionalDecision } from './demand-rules.js';
 import { isRealEvidence } from './evidence-kind.js';
 import { messageTime } from './conversation-state.js';
@@ -44,7 +45,7 @@ export function refusedContact(lead, signals = [], messages = lead.messages || [
 }
 
 export function conversationHold(text = '') {
-  if (/转人工|找人工|人工客服|投诉|(?:我要|申请|要求|办理)(?:退款|退货)|(?:退款|退货)(?:流程|进度|多久到|什么时候到)|起诉/.test(text)
+  if (careRequest(text) || /转人工|找人工|人工客服|投诉|(?:我要|申请|要求|办理)(?:退款|退货)|(?:退款|退货)(?:流程|进度|多久到|什么时候到)|起诉/.test(text)
     || /(?:已买|已经买|已下单|已经下单|收到货|买回来).{0,24}(?:怎么安装|不会用|怎么用|坏了|无法|不能用|维修|退货)/.test(text)) return 'service';
   const alternative = /(?:还有|有没有|换|推荐).{0,6}(?:别的|其他|便宜|款)|现在.{0,6}(?:怎么买|下单)/.test(text);
   const declined = /不买了|不考虑了|不需要了|不感兴趣|不订了|先不签|暂不签|暂缓签约|(?:已经|已|决定)(?:选了?|定了?|订了?|找了?|买了?)(?:别家|其他家|另一家)/;

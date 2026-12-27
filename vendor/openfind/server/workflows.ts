@@ -22,6 +22,7 @@ import { all, get, put } from './store.ts';
 import { cachedJob } from './jobs-cache.ts';
 import {
   acquisitionPriority,
+  defaultOutreach,
   assessComment,
   intentScore,
   toLead,
@@ -131,25 +132,31 @@ export function qualify(w: AcquisitionWorkflow) {
     put('hartaRankingSample',{...makeRankingSample(w,scored,qualificationVersion),basis:'批次快照',completeBatch:true});
   }
   const candidates=businessRanking(scored.filter(row=>row.eligible),w.input);
-  const ids = new Set<string>();
+  const selectedComments = new Map<string,string>();
   for (const { c, note } of candidates) {
     const lead = toLead(c, note, threads.get(c.noteId) || []);
     lead.businessFit = {workflowId:w.id, reason:businessFit(c.body,w.input).reason};
     lead.reason += '；' + lead.businessFit.reason;
-    if (ids.has(lead.id)) continue;
-    ids.add(lead.id);
+    if (selectedComments.has(lead.id)) continue;
+    selectedComments.set(lead.id,lead.commentId);
     const existing = get<Lead>('leads', lead.id);
     if (!existing) put('leads', lead);
-    else if (lead.commentCreatedAt! >= (existing.commentCreatedAt || ''))
+    else if (lead.commentCreatedAt! >= (existing.commentCreatedAt || '')) {
+      // An edited draft belongs to its original quote. Keep that CRM record
+      // intact while the new batch independently points to the later request.
+      const same = existing.commentId===lead.commentId && existing.content===lead.content;
+      if (!same && existing.outreach!==defaultOutreach(existing.name,existing.content)) continue;
       put('leads', {
         ...lead,
         status: existing.status,
         memo: existing.memo,
-        outreach: existing.outreach,
+        outreach: same ? existing.outreach : lead.outreach,
         createdAt: existing.createdAt,
       });
+    }
   }
-  w.leadIds = [...ids];
+  w.leadIds = [...selectedComments.keys()];
+  w.candidateComments = Object.fromEntries(selectedComments);
   saveWorkflow(w);
 }
 export async function reviewWorkflowQualification(
@@ -159,7 +166,8 @@ export async function reviewWorkflowQualification(
 ) {
   const original =
     w.qualificationReview?.originalCommentIds ||
-    w.leadIds.map((id) => get<Lead>('leads', id)?.commentId).filter((id): id is string => !!id);
+    w.leadIds.map((id) => w.candidateComments?.[id] ?? get<Lead>('leads', id)?.commentId)
+      .filter((id): id is string => !!id && w.commentIds.includes(id));
   const notes = all<Note>('notes');
   const comments = w.commentIds
     .map((id) => get<Comment>('comments', id))
@@ -208,7 +216,7 @@ export async function reviewWorkflowQualification(
   signal?.throwIfAborted();
   qualify(w);
   const threadContext=all<Comment>('comments');
-  const current = w.leadIds.map((id) => get<Lead>('leads', id)!.commentId);
+  const current = Object.values(w.candidateComments!);
   w.qualificationReview = {
     version: qualificationVersion,
     reviewedAt: new Date().toISOString(),

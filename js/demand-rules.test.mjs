@@ -3,7 +3,10 @@ import { demandLanguage, demandTime, demandKeywords, topicRelevant } from './dem
 import { demandEvidence } from './discovery.js';
 const now=Date.parse('2026-10-17T12:00:00Z');
 it('recognizes provider selection and colloquial prices without treating replies or resolved needs as prospects',()=>{
-  for(const text of ['急急急！狗狗尿血看哪个好啊！！','重庆猫咪绝育有推荐吗','礼貌问价','300块吗？','怎么预约','我家有只猫，想做绝育，怎么预约','你约的哪家呀？我下周也要带我家宝宝去绝育。']) {
+  const emergency='急急急！狗狗尿血看哪个好啊！！';
+  expect(demandLanguage(emergency).demand).toBeTruthy();
+  expect(demandEvidence({text:emergency,publishedAt:new Date(now-60000).toISOString()},now).recent).toBe(false);
+  for(const text of ['重庆猫咪绝育有推荐吗','礼貌问价','300块吗？','怎么预约','我家有只猫，想做绝育，怎么预约','你约的哪家呀？我下周也要带我家宝宝去绝育。']) {
     expect(demandLanguage(text).demand).toBeTruthy();
     expect(demandEvidence({text,publishedAt:new Date(now-60000).toISOString()},now).recent).toBe(true);
   }

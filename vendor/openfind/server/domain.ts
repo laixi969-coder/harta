@@ -1,6 +1,7 @@
 import { assessComment, intentScore } from '../../../js/demand-assessment.js';
 export { assessComment, intentScore, qualificationVersion, commentThread } from '../../../js/demand-assessment.js';
-import type { Comment, Lead, Note, LeadAssessment } from '../shared/types.ts';
+import { businessFit } from '../shared/business-fit.ts';
+import type { AcquisitionWorkflow, Comment, Lead, Note, LeadAssessment } from '../shared/types.ts';
 export function parseIntent(text: string) {
   const n = text.match(/(\d+)\s*[篇条个]/);
   const cn = text.match(/([一二两三四五六七八九十]+)\s*[篇条个]/)?.[1];
@@ -52,6 +53,9 @@ export function parseIntent(text: string) {
     explanation: `搜索「${keyword}」的${limit === 0 ? '全部' : limit + '篇'}${/视频/.test(text) ? '视频' : '作品'}，按${/热门|爆款|高互动|最火/.test(text) ? '热度' : /最新|最近/.test(text) ? '发布时间' : '相关性'}排序`,
   };
 }
+export const defaultOutreach = (name: string, content: string) =>
+  `你好，${name}，看到你在相关笔记下提到「${content.slice(0, 36)}」，如果你还在了解，我可以分享一些资料供你参考。`;
+
 export function toLead(c: Comment, note?: Note, comments: Comment[] = []): Lead {
   const assessment = assessComment(c, note, Date.now(), comments);
   return {
@@ -69,11 +73,34 @@ export function toLead(c: Comment, note?: Note, comments: Comment[] = []): Lead 
     commentCreatedAt: c.createdAt,
     status: assessment.stage === 'resolved' ? 'archived' : 'new',
     memo: '',
-    outreach: `你好，${c.author}，看到你在相关笔记下提到「${c.body.slice(0, 36)}」，如果你还在了解，我可以分享一些资料供你参考。`,
+    outreach: defaultOutreach(c.author,c.body),
     source: c.source,
     createdAt: new Date().toISOString(),
   };
 }
+// A contact is shared across batches. Its latest comment is not necessarily
+// the evidence selected by this workflow. Recheck that evidence before export.
+export function workflowLeads(w: AcquisitionWorkflow, leads: Lead[], comments: Comment[], notes: Note[]) {
+  const contacts = new Map(leads.map(l => [l.id,l]));
+  const selected = new Set(w.selectedNoteIds);
+  const scope = new Set(w.commentIds);
+  const works = new Map(notes.filter(n => selected.has(n.id) && n.source===w.input.mode && n.platform===w.input.platform).map(n => [n.id,n]));
+  const byId = new Map(comments.map(c => [c.id,c]));
+  return w.leadIds.flatMap(id => {
+    const saved = contacts.get(id);
+    if (!saved) return [];
+    const commentId = w.candidateComments?.[id] ?? saved.commentId;
+    const c = byId.get(commentId), note = c && works.get(c.noteId);
+    if (!scope.has(commentId) || !c || !note || c.source!==note.source || (c.platform && c.platform!==note.platform)) return [];
+    const fit = businessFit(c.body,w.input);
+    const row = toLead(c,note,comments);
+    if (row.id!==id || !row.assessment?.recommended || !row.assessment.withinSevenDays || !fit.eligible) return [];
+    return [{...row,createdAt:saved.createdAt,status:saved.status,memo:saved.memo,
+      outreach:commentId===saved.commentId && saved.content===c.body ? saved.outreach : row.outreach,
+      businessFit:{workflowId:w.id,reason:fit.reason},reason:row.reason+'；'+fit.reason}];
+  });
+}
+
 /** Sampling priority, not a lead score or an estimate of conversion. */
 export function acquisitionPriority(note: Note, comments: Comment[], now = Date.now()) {
   const context = [note.title, note.body, ...(note.tags || [])].join('\n');

@@ -27,7 +27,7 @@ export function inferBusinessScope(customer={}, acquisition={}) {
         clause=clause.slice(local[0].length);
       }
       const region=/^(?:只接|仅接|限于|服务地区|服务区域|服务城市)[：: ]*(.+)$/u.exec(clause)?.[1];
-      if(region && serviceList(region).every(t=>areas.includes(t)||t.endsWith('市')||t.match(commonCity)?.[0]===t)){
+      if(region && serviceList(region).every(t=>areas.includes(t)||t.endsWith('市')||t.match(knownPlace)?.[0]===areaKey(t))){
         limitedAreas.push(...serviceList(region));
         continue;
       }
@@ -54,13 +54,24 @@ export function businessScopeFor(acquisition, customer) {
 
 // Only the buyer's words are evidence. Neither IP location nor the creator's
 // city or search term is a delivery address. Unknown places stay unclassified.
-const commonCity = /(?:北京|上海|广州|深圳|天津|重庆|成都|武汉|杭州|西安|苏州|南京|长沙|郑州|东莞|青岛|沈阳|宁波|昆明|合肥|佛山|无锡|厦门|福州|济南|大连|珠海|温州|南昌|贵阳|南宁|石家庄|哈尔滨|太原|长春|泉州|常州|嘉兴|绍兴|金华|湖州|台州|中山|惠州|海口|三亚|兰州|西宁|南通|乌鲁木齐|呼和浩特|拉萨|银川)(?!路|大街|街道|大道)/gu;
-const explicitCity = /(?:^|[，,。\s])(?:我家在|我在|人在|坐标|地址|送到|寄到|位于)?[:： ]*([\u4e00-\u9fff]{2,6})市(?!场)/u;
+const provinceCities = {
+  河北:'石家庄',山西:'太原',辽宁:'沈阳 大连',吉林:'长春',黑龙江:'哈尔滨',
+  江苏:'苏州 南京 无锡 常州 南通',浙江:'杭州 宁波 温州 嘉兴 绍兴 金华 湖州 台州 丽水 衢州 舟山',
+  安徽:'合肥',福建:'厦门 福州 泉州',江西:'南昌',山东:'济南 青岛',河南:'郑州',湖北:'武汉',湖南:'长沙',
+  广东:'广州 深圳 东莞 佛山 珠海 中山 惠州',海南:'海口 三亚',四川:'成都',贵州:'贵阳',云南:'昆明',
+  陕西:'西安',甘肃:'兰州',青海:'西宁',台湾:'台北',内蒙古:'呼和浩特',广西:'南宁',西藏:'拉萨',宁夏:'银川',新疆:'乌鲁木齐'
+};
+const provinceOf = new Map(Object.entries(provinceCities).flatMap(([province,names])=>names.split(' ').map(city=>[city,province])));
+const places=['北京','上海','天津','重庆','香港','澳门',...Object.keys(provinceCities),...provinceOf.keys()];
+const street='路|大街|街道|大道|[东西南北]路';
+const streetStart=new RegExp('^(?:'+street+')','u');
+const knownPlace=new RegExp('(?:'+places.join('|')+')(?!'+street+')','gu');
+const explicitCity = /(?:^|[，,。；;、/\s]|地址|地点|位置)(?:我家在|我在|人在|坐标|地址|送到|寄到|位于|来|去|到|是|不在|不是|不去|不来)?[:： ]*([\u4e00-\u9fff]{2,6})(?<![上超夜城集菜])市(?!场)/gu;
 const anywhere = /^(?:全国(?:各地|范围)?|不限(?:地区|城市)?|线上|全球|全网)$/u;
-const areaKey = area=>normalize(area).replace(/(?:全市|市区|市)$/u,'');
+const areaKey = area=>normalize(area).replace(/(?:全市|市区|市|全省|省)$/u,'');
 function mentioned(text,term,qualifies){
   for(let at=text.indexOf(term);at>=0;at=text.indexOf(term,at+term.length)){
-    if(/(?:不(?:在|是|用|要|做|需要|考虑|打算|想|接|提供|承接)?|并非)(?:做|安装|装|更换|换|维修|修|去)?$/u.test(text.slice(Math.max(0,at-5),at)))continue;
+    if(/(?:不(?:在|是|用|要|做|需要|考虑|打算|想|接|提供|承接)?|并非)(?:做|安装|装|更换|换|维修|修|去|来|到)?$/u.test(text.slice(Math.max(0,at-5),at)))continue;
     if(!qualifies||qualifies(at))return true;
   }
   return false;
@@ -98,19 +109,28 @@ export function demandScopeMatcher(acquisition, customer) {
   const areas=regions.some(s=>anywhere.test(normalize(s)))?[]:regions.map(areaKey).filter(Boolean);
   // Adding a district to a city must not turn off the city check. A district
   // by itself does not identify a city, so keep unfamiliar locations unknown.
-  const citiesInScope=areas.flatMap(area=>area.match(commonCity)||[]);
-  const checkCity=areas.length>0 && (citiesInScope.length>0 || regions.every(s=>s.endsWith('市')));
+  const named=areas.flatMap(area=>area.match(knownPlace)||[]);
+  const checkCity=areas.length>0 && (named.length>0 || regions.every(s=>s.endsWith('市')));
+  // 杭州 accepts “浙江杭州” but does not cover all of 浙江 unless explicitly listed.
+  const provinces=areas.filter(area=>Object.hasOwn(provinceCities,area));
+  const allowed=new Set([...areas,...named,...named.map(city=>provinceOf.get(city)).filter(Boolean)]);
+  for(const province of provinces)for(const city of provinceCities[province].split(' '))allowed.add(city);
   const services=scope.services||[];
   const accepted=serviceTerms(services),excluded=serviceTerms(scope.excluded);
   return raw=>{
     const text=normalize(raw);
     const omit=excluded(text);
     if(omit.complete)return {review:true,reason:'原话提到'+(confirmed?'不承接项目':'资料中的限制')+'「'+omit.term+'」，请核对'};
-    const local=areas.find(area=>mentioned(text,area)&&!['路','街道','大街','大道'].some(suffix=>text.includes(area+suffix)));
+    const local=areas.find(area=>mentioned(text,area,at=>!streetStart.test(text.slice(at+area.length))));
     const {term:service,complete}=accepted(text);
     if(checkCity){
-      const cities=text.match(commonCity) || [explicitCity.exec(text)?.[1]];
-      const city=cities.find(s=>s && !citiesInScope.includes(s) && !areas.includes(s) && mentioned(text,s));
+      const cities=text.match(knownPlace)||[];
+      // An unfamiliar 市 can be compared to another city but not to a province.
+      if(!provinces.length)for(const [,location] of text.matchAll(explicitCity)){
+        const name=location.replace(/^.*省/u,'');
+        if(name && !name.match(knownPlace))cities.push(name);
+      }
+      const city=cities.find(s=>!allowed.has(s) && mentioned(text,s));
       if(city)
         return {review:true,reason:'原话提到「'+city+'」，与'+(confirmed?'服务地区':'资料城市')+'「'+areas.join('、')+'」不同，请核实服务地点'};
     }

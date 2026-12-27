@@ -1,5 +1,6 @@
 import {SearchSource,sourceIssue} from './SearchSource';
 import {useBusinessSearch} from '../business-search';
+import { workflowCommentReview } from '../comment-scope';
 import { acquisitionLimits } from '../../shared/collection-limits';
 import { parseWorkLinks } from '../../shared/work-links';
 import { BatchReview } from './BatchReview';
@@ -9,9 +10,9 @@ import { CollectionBudget } from './CollectionBudget';
 import { useState } from 'react';
 import { Play, Pause, ArrowRight, Download, Workflow, CheckCircle2, Clock } from 'lucide-react';
 import type { AcquisitionWorkflow, Platform } from '../../shared/types';
-import { acquisitionPriority, assessComment } from '../../server/domain';
+import { acquisitionPriority, assessComment, workflowLeads } from '../../server/domain';
 import { useWorkspace } from '../context';
-import { api, downloadExport, workbenchLocation } from '../api';
+import { api, downloadExport, hartaHandoff, workbenchLocation } from '../api';
 import { PageHeading, SourceTag } from './ui';
 
 const platformName = (p: Platform) => (p === 'douyin' ? '抖音' : '小红书');
@@ -48,8 +49,7 @@ export function Acquisition() {
     flow?.noteIds.map((id) => data.notes.find((n) => n.id === id)).filter((n) => !!n) || [];
   const comments =
     flow?.commentIds.map((id) => data.comments.find((c) => c.id === id)).filter((c) => !!c) || [];
-  const leads =
-    flow?.leadIds.map((id) => data.leads.find((l) => l.id === id)).filter((l) => !!l) || [];
+  const leads = flow ? workflowLeads(flow, data.leads, data.comments, data.notes) : [];
   const currentJob = data.jobs.find((j) => j.id === flow?.currentJobId);
   function select(id: string) {
     setFlowId(id);
@@ -369,7 +369,7 @@ export function Acquisition() {
                   ...flow.qualificationReview.addedCommentIds,
                 ].map((id) => {
                   const c = data.comments.find((c) => c.id === id);
-                  if (!c) return null;
+                  if (!c || !flow.commentIds.includes(id)) return null;
                   const a = assessComment(
                     c,
                     data.notes.find((n) => n.id === c.noteId),
@@ -408,7 +408,7 @@ export function Acquisition() {
                 <button
                   className="btn"
                   onClick={() =>
-                    void downloadExport('leads', 'csv', flow.leadIds).catch((e) =>
+                    void downloadExport('leads', 'csv', leads.map(l=>l.id), flow.id).catch((e) =>
                       notify(e.message, true),
                     )
                   }
@@ -431,7 +431,9 @@ export function Acquisition() {
                     <p>{l.content}</p>
                     <small>{l.reason}</small>
                     {l.assessment && <AssessmentDetails assessment={l.assessment} />}
-                    <button className="text-btn" onClick={() => navigate('leads')}>
+                    <button className="text-btn" onClick={() => l.source==='live'
+                      ? void hartaHandoff(l.noteId,l.commentId).catch(e=>notify(e.message,true))
+                      : navigate('leads')}>
                       进入客户线索复核 <ArrowRight size={12} />
                     </button>
                   </article>
@@ -507,18 +509,8 @@ export function Acquisition() {
                     Date.now(),
                     data.comments,
                   );
-                  const accepted = a.recommended && a.withinSevenDays === true;
-                  if (
-                    (reviewFilter === 'candidate' && !accepted) ||
-                    (reviewFilter === 'interest' && a.intentType !== 'interest') ||
-                    (reviewFilter === 'resolved' && a.stage !== 'resolved') ||
-                    (reviewFilter === 'excluded' && !a.exclusions.length) ||
-                    (reviewFilter === 'model' &&
-                      (!a.semantic ||
-                        !['purchase', 'service'].includes(a.semantic.verdict) ||
-                        accepted))
-                  )
-                    return null;
+                  const review = workflowCommentReview(c.body, a, flow.input, reviewFilter);
+                  if (!review) return null;
                   return (
                     <article key={c.id}>
                       <div>
@@ -527,13 +519,10 @@ export function Acquisition() {
                           {c.createdAt ? new Date(c.createdAt).toLocaleString() : '原始日期缺失'} ·{' '}
                           {c.parentId ? '回复' : '主评论'}
                         </small>
-                        <span>{accepted ? '候选需求' : '未入选'}</span>
+                        <span>{review.accepted ? '候选需求' : '未入选'}</span>
                       </div>
                       <p>{c.body}</p>
-                      <small>
-                        {a.reason}
-                        {a.recommended && !accepted ? ' · 超出本流程近7天窗口' : ''}
-                      </small>
+                      <small>{review.reason}</small>
                       <AssessmentDetails assessment={a} />
                     </article>
                   );

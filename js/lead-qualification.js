@@ -138,13 +138,20 @@ export function meetsEffectiveCondition(facts,policy) {
 // Historical reporting uses the standard recorded with each assessment.
 // A withdrawal ends just that need's run. Repeated confirmations keep its start.
 export function qualificationStarts(lead, now=Date.now()) {
-  const starts=new Map();
+  const starts=new Map(), reachable=reachableAt(lead,now);
   for (const e of lead.events || []) {
     if (e.type!=='qualification' || !isRealEvidence(e)) continue;
     const at=time(e.at), scope=e.opportunityId||'';
     if (!at || at>now) continue;
-    if (!qualified(e.assessment,e.effectiveCondition,e.qualifiedActions)) starts.delete(scope);
-    else if (!starts.has(scope)) starts.set(scope,at);
+    if (!qualified(e.assessment,e.effectiveCondition,e.qualifiedActions)) {
+      starts.delete(scope);
+      continue;
+    }
+    // Facts must still be current when both conditions first hold. Only the
+    // default period can be reconstructed for legacy events without a snapshot.
+    const days=e.reviewDays ?? (e.assessment.policyRevision===0 ? DEFAULT_POLICY.reviewDays : null);
+    if (days && Math.max(at,reachable)-time(e.assessment.observedAt)>=days*DAY) continue;
+    if (!starts.has(scope)) starts.set(scope,at);
   }
   return starts;
 }

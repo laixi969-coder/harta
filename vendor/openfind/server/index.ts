@@ -26,7 +26,7 @@ import JSZip from 'jszip';
 import { z } from 'zod';
 import { all, get, put, remove, configGet, configSet, encrypt } from './store.ts';
 import { demoNotes, demoComments } from './demo.ts';
-import { parseIntent, toLead, assessComment, intentScore } from './domain.ts';
+import { parseIntent, toLead, assessComment, intentScore, workflowLeads } from './domain.ts';
 import { providerCall, schemas, saveProviderConnection, setSessionCookie, hasCookie } from './provider.ts';
 import { browserCall, browserScreenshot } from './platforms/client.ts';
 import {
@@ -696,8 +696,7 @@ app.post('/api/leads/collect', (req, res) => {
   const { commentIds } = z
     .object({ commentIds: z.array(z.string()).min(1).max(500) })
     .parse(req.body);
-  let added = 0,
-    restricted = 0;
+  let added = 0, restricted = 0, excluded = 0;
   for (const id of commentIds) {
     const c = get<Comment>('comments', id);
     if (c) {
@@ -706,13 +705,17 @@ app.post('/api/leads/collect', (req, res) => {
         restricted++;
         continue;
       }
+      if (lead.assessment?.exclusions.length) {
+        excluded++;
+        continue;
+      }
       if (!get('leads', lead.id)) {
         put('leads', lead);
         added++;
       }
     }
   }
-  res.json({ added, restricted });
+  res.json({ added, restricted, excluded });
 });
 app.use('/api', salesRouter);
 app.use('/api', inboxRouter);
@@ -727,8 +730,14 @@ app.patch('/api/leads/:id', (req, res) => {
       status: z.enum(['new', 'contacted', 'qualified', 'archived']).optional(),
       memo: z.string().max(3000).optional(),
       outreach: z.string().max(3000).optional(),
+      commentId: z.string().optional(),
     })
     .parse(req.body);
+  if (patch.outreach !== undefined && patch.commentId !== lead.commentId) {
+    res.status(409).json({error:'原评论已变化，请重新核对后保存草稿'});
+    return;
+  }
+  delete patch.commentId;
   put('leads', { ...lead, ...patch });
   res.json({ ...lead, ...patch });
 });
@@ -1186,6 +1195,7 @@ app.all('/api/export/:kind', (req, res) => {
       ? z
           .object({
             ids: z.array(z.string()).max(10000),
+            workflowId: z.string().min(1).optional(),
             format: z.enum(['json', 'csv']).default('json'),
           })
           .parse(req.body)
@@ -1200,8 +1210,20 @@ app.all('/api/export/:kind', (req, res) => {
   // Linked artwork is released only by Harta after rights and draft checks.
   if (kind === 'drafts') items = items.map(row => (row.hartaSource as Draft['hartaSource'])?.creativeVersionId
     ? { id: row.id, status: row.status, title: row.title, updatedAt: row.updatedAt } : row);
-  if (kind === 'leads')
-    items = all<Lead>('leads').map((l) => currentLead(l)) as unknown as Record<string, unknown>[];
+  if (kind === 'leads') {
+    const flow = options?.workflowId && get<AcquisitionWorkflow>('workflows', options.workflowId);
+    if (options?.workflowId && !flow) {
+      res.status(404).json({error:'获客批次不存在'});
+      return;
+    }
+    const leads = all<Lead>('leads'), comments = all<Comment>('comments');
+    const rows = flow ? workflowLeads(flow,leads,comments,all<Note>('notes')) : leads.map(l=>currentLead(l,comments));
+    if (flow && options?.ids.some(id=>!rows.some(row=>row.id===id))) {
+      res.status(409).json({error:'候选已变化，请刷新后核对原话再导出'});
+      return;
+    }
+    items = rows as unknown as Record<string, unknown>[];
+  }
   const ids =
     options?.ids ||
     String(req.query.ids || '')

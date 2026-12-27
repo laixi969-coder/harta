@@ -23,7 +23,9 @@ try {
 assert.ok(snapshot.comments.length, '没有可回放的真实评论');
 const root=path.resolve(import.meta.dirname,'..'), previous=process.cwd();
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'harta-history-'));
-const email='66445039@qq.com', customer={id:'replay',name:'厨房服务回放',hunt:'厨房改造',pitch:'厨房收纳、旧柜改造和拉篮更换',drops:[],packs:[]};
+const email='66445039@qq.com', customer=process.argv.includes('--vet')
+  ? {id:'replay',name:'宠物医院回放',hunt:'宠物医院',city:'重庆',pitch:'宠物诊疗与手术',drops:[],packs:[]}
+  : {id:'replay',name:'厨房服务回放',hunt:'厨房改造',pitch:'厨房收纳、旧柜改造和拉篮更换',drops:[],packs:[]};
 let server,browser;
 try {
   for (const file of ['index.html','login.html','register.html','css','js','images','fonts','vendor'])
@@ -44,6 +46,26 @@ try {
   const task=a.tasks.at(-1);
   assert.equal(a.signals.filter(s=>s.taskId===task.id).length,task.importReport.commentsAdded);
   const queue=opportunities(a,customer.id,Date.now(),customer);
+
+  // Replay each comment against the conversation available at publication.
+  // Count only its own result. Missing timestamps cannot establish recency.
+  const atPublication={ready:0,review:0,research:0,other:0,undated:0};
+  const threads=Map.groupBy(a.signals,s=>s.workId);
+  const queueFor=new Map(Object.entries(queue).flatMap(([key,rows])=>rows.map(row=>[row.id,key])));
+  for(const s of a.signals){
+    const time=Date.parse(s.publishedAt);
+    let state=queueFor.get(s.id);
+    if(Number.isFinite(time)){
+      const evidence=threads.get(s.workId).filter(r=>Date.parse(r.publishedAt)<=time);
+      const scoped={...a,works:[works.get(s.workId)],signals:evidence};
+      state=Object.entries(opportunities(scoped,customer.id,time+1000,customer)).find(([,rows])=>rows.some(r=>r.id===s.id))?.[0];
+    } else {
+      atPublication.undated++;
+      assert.notEqual(state,'ready');
+    }
+    if(s.isAuthorReply)assert.equal(state,undefined);
+    atPublication[state||'other']++;
+  }
 
   const listener=net.createServer().listen(0,'127.0.0.1');
   await once(listener,'listening');
@@ -101,7 +123,7 @@ try {
   assert.equal(await page.locator('#acq-task-detail [data-demand-id]').count(),task.importReport.commentsAdded);
   const totals=rows=>Object.fromEntries(['小红书','抖音'].map(p=>[p,rows.filter(r=>r.platform===p).length]));
   console.log(JSON.stringify({works:totals(a.works),comments:totals(a.signals),skipped:result.skippedComments,authorReplies:a.signals.filter(s=>s.isAuthorReply).length,
-    repeated:retry.changed,ready:queue.ready.length,review:queue.review.length,excluded,contacts:read().leads?.length||0}));
+    repeated:retry.changed,atPublication,reviewPosts:queue.review.filter(s=>s.sourceType==='request_post').length,ready:queue.ready.length,review:queue.review.length,excluded,contacts:read().leads?.length||0}));
 } finally {
   await browser?.close();
   if(server && server.exitCode===null && server.signalCode===null){

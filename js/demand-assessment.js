@@ -1,6 +1,8 @@
 import { demandLanguage, demandTime } from './demand-rules.js';
+import { isRealEvidence } from './evidence-kind.js';
+import { careRequest, sharedInquiry } from './service-intent.js';
 import { refusedContact } from './contact-boundaries.js';
-export const qualificationVersion = 'intent-rules-5';
+export const qualificationVersion = 'intent-rules-6';
 /** @returns {import('../vendor/openfind/shared/types.ts').LeadAssessment} */
 export function intentScore(
   body,
@@ -30,13 +32,19 @@ export function intentScore(
     points: fresh,
   });
   const text = body.normalize('NFKC').replace(/🔗/gu, '链接');
+  // A veterinary staff directory can list multiple departments. Department
+  // labels alone say nothing about the reader's condition. Keep actual case
+  // details and the full text of the question subject to the usual checks.
+  const directory = /(?:动物|宠物)(?:医疗|医院|诊所).{0,8}(?:团队|科室|介绍)/.test(context);
+  const topic = directory ? context.replace(/(?:^|[|｜&、])\s*(?:肿瘤科|骨科)\s*(?=[|｜&、]|$)/gm,' ') : context;
   const sensitive =
-    /hpv|hiv|艾滋|宫颈|尖锐湿疣|癌症|肿瘤|感染|确诊|治疗|病情|抑郁|焦虑症|怀孕|孕\d*周|\d+周.{0,10}生|🤰|不孕|性取向|宗教信仰|脱发|米诺|骨科|足弓塌陷/iu.test(
-      body + '\n' + context,
+    /hpv|hiv|艾滋|宫颈|尖锐湿疣|癌症|肿瘤|感染(?!力)|确诊|治疗|病情|抑郁|焦虑症|怀孕|孕\d*周|\d+周.{0,10}生|🤰|不孕|性取向|宗教信仰|脱发|米诺(?!骨牌)|骨科|足弓塌陷/iu.test(
+      text + '\n' + String(topic).normalize('NFKC'),
     );
-  const sharedDemand = demandLanguage(body);
+  const sharedDemand = demandLanguage(body, context);
+  const { inquiry } = sharedDemand;
   const resolved = sharedDemand.resolved ||
-    /我买了|我买的.{0,30}(?:残留|怎么|问题|坏)/.exec(
+    /我买了(?![^，,。]{0,14}[，,。].{0,5}(?:想|要|怎么)预约)|我买的.{0,30}(?:残留|怎么|问题|坏)/.exec(
       text.replace(/(?:还没|没|未)买/g, '尚未购'),
     );
   const seller = sharedDemand.seller;
@@ -84,6 +92,7 @@ export function intentScore(
           : costComparison || vague
             ? 'interest'
             : 'discussion';
+  if (inquiry && !costComparison) intentType = inquiry.priority ? 'service' : 'interest';
   if (sharedDemand.scenario && !costComparison) {
     // With equal recency a specific constraint outranks a bare request for a link (+20).
     evidence.push({ label:'具体适配、交付或替换需求，仍需核对条件', excerpt:sharedDemand.scenario[0], points:25 });
@@ -92,13 +101,13 @@ export function intentScore(
     evidence.push({ label: '本人明确表达前往采购的计划，未证实下单', excerpt: body, points: 10 });
   if (demand && !costComparison)
     evidence.push({
-      label: service ? '主动请求设计或改造服务' : '明确表达产品需求或询价',
+      label: inquiry?.reason || (service ? '主动请求设计或改造服务' : '明确表达产品需求或询价'),
       excerpt: body,
       points: 35,
     });
-  if ((path || sharing || service) && !costComparison)
+  if ((path || sharing || service || inquiry?.priority) && !costComparison)
     evidence.push({
-      label: service ? '请求为本人提供方案，付费意愿未证实' : '询问商品获取、分享或购买渠道',
+      label: inquiry ? '有具体服务意向，尚未确认预约或付款' : service ? '请求为本人提供方案，付费意愿未证实' : '询问商品获取、分享或购买渠道',
       excerpt: body,
       points: 20,
     });
@@ -115,6 +124,10 @@ export function intentScore(
     exclusions.push(`已购买、售后、已解决或不再需要：${resolved[0]}`);
     intentType = 'resolved';
   }
+  if (sharedDemand.reported) {
+    exclusions.push('转述他人的预约问题，缺少本人需求');
+    intentType = 'discussion';
+  }
   if (seller) {
     exclusions.push(`疑似推广而非购买咨询：${seller[0]}`);
     intentType = 'discussion';
@@ -123,7 +136,10 @@ export function intentScore(
     exclusions.push('本人已明确拒绝联系');
     intentType = 'resolved';
   }
-  if (sensitive) {
+  if (careRequest(body, context)) {
+    exclusions.push('涉及具体诊疗或紧急求助，仅供人工处理，不作为营销线索');
+    intentType = 'restricted';
+  } else if (sensitive) {
     exclusions.push('涉及健康等敏感主题，不建立个人营销画像；仅作公开内容研究');
     intentType = 'restricted';
   }
@@ -146,14 +162,15 @@ export function intentScore(
     limitations.push('超出本流程近7天窗口，不自动加入本次候选；需人工确认需求是否仍存在');
   const verdict = {
     purchase: '购买渠道或产品咨询',
-    service: '设计或改造服务咨询',
-    interest: '一般兴趣，待确认购买计划',
+    service: inquiry?.reason || '设计或改造服务咨询',
+    interest: inquiry?.reason || '一般兴趣，待确认购买计划',
     discussion: '普通讨论，无购买证据',
     resolved: '已购买、售后或需求已结束',
     restricted: '敏感主题，仅供内容研究',
   }[intentType];
   return {
     version: qualificationVersion,
+    ...(inquiry && !exclusions.length && !costComparison ? {inquiry} : {}),
     assessedAt: new Date(now).toISOString(),
     score,
     intentType,
@@ -202,12 +219,13 @@ export function commentThread(c, comments) {
     if (x.id === c.id || x.id === root.id) return false;
     let parent = x.parentId;
     for (let i = 0; i < 8 && parent; i++) {
-      if (parent === root.id) return true;
+      if (parent === c.id) return true;
+      if (parent === root.id) return false;
       parent = byId.get(parent)?.parentId;
     }
     return false;
   });
-  return { root, replies };
+  return { root, replies, parent: c.parentId ? byId.get(c.parentId) : undefined };
 }
 
 // Only a later statement by this author in this conversation closes the
@@ -227,9 +245,10 @@ export function laterDecision(c, replies, now) {
  * @param {import('../vendor/openfind/shared/types.ts').Comment[]} [comments]
  * @returns {import('../vendor/openfind/shared/types.ts').LeadAssessment} */
 export function assessComment(c, note, now = Date.now(), comments = []) {
-  const { root, replies } = commentThread(c, comments);
+  const { root, parent, replies } = commentThread(c, comments);
+  // Ignore author answers on unrelated branches of the same thread.
   const authorReplies = replies.filter(
-    (x) => !!x.authorId && !!note?.authorId && x.authorId === note.authorId && Date.parse(x.createdAt) >= Date.parse(c.createdAt),
+    (x) => !!x.authorId && !!note?.authorId && x.authorId === note.authorId && Date.parse(x.createdAt) >= Date.parse(c.createdAt) && Date.parse(x.createdAt) <= now,
   );
   const result = intentScore(
     c.body,
@@ -237,12 +256,14 @@ export function assessComment(c, note, now = Date.now(), comments = []) {
     [
       note ? [note.title, note.body, ...(note.tags || [])].join('\n') : '',
       root.id !== c.id ? root.body : '',
+      parent && parent.id!==root.id ? parent.body : '',
       ...authorReplies.map((x) => x.body),
     ].join('\n'),
     now,
   );
   result.threadEvidence = [
     ...(root.id !== c.id ? [{ commentId: root.id, role: '所属主评论', text: root.body }] : []),
+    ...(parent && parent.id!==root.id ? [{commentId:parent.id,role:'直接回复的评论',text:parent.body}] : []),
     ...authorReplies
       .slice(0, 4)
       .map((x) => ({ commentId: x.id, role: '作者回复（回复不等于已成交）', text: x.body })),
@@ -267,6 +288,14 @@ export function assessComment(c, note, now = Date.now(), comments = []) {
       verdict:'需求已结束或拒绝联系', exclusions:[reason],
       threadEvidence:[...result.threadEvidence,{commentId:decision.id,role:'本人后续回应',text:decision.body}]};
   }
+  if (!result.exclusions.length && !result.inquiry && result.intentType === 'discussion') {
+    const subject = c.parentId ? parent?.body : note?.title;
+    const inquiry = sharedInquiry(c.body,subject,!!c.parentId);
+    if (inquiry && !intentScore(subject, '', '', now).exclusions.length) {
+      return {...result,inquiry,intentType:'interest',stage:'considering',recommended:false,
+        reason:inquiry.reason,verdict:inquiry.reason};
+    }
+  }
   if (
     !result.exclusions.length &&
     root.id !== c.id &&
@@ -287,13 +316,13 @@ export function assessComment(c, note, now = Date.now(), comments = []) {
     }
   }
   if (
-    result.intentType === 'service' &&
+    result.intentType === 'service' && !result.inquiry &&
     !!c.authorId &&
     authorReplies.length &&
     replies.some(
       (x) =>
         x.authorId === c.authorId &&
-        Date.parse(x.createdAt) > Date.parse(c.createdAt) &&
+        Date.parse(x.createdAt) > Date.parse(c.createdAt) && Date.parse(x.createdAt) <= now &&
         /好的|谢谢|明白|收到/.test(x.body),
     )
   ) {
@@ -302,7 +331,7 @@ export function assessComment(c, note, now = Date.now(), comments = []) {
         .filter(
           (x) =>
             x.authorId === c.authorId &&
-            Date.parse(x.createdAt) > Date.parse(c.createdAt) &&
+            Date.parse(x.createdAt) > Date.parse(c.createdAt) && Date.parse(x.createdAt) <= now &&
             /好的|谢谢|明白|收到/.test(x.body),
         )
         .map((x) => ({ commentId: x.id, role: '原评论者后续回应', text: x.body })),
@@ -314,4 +343,16 @@ export function assessComment(c, note, now = Date.now(), comments = []) {
   }
   if (!result.exclusions.length && c.semantic) result.semantic = c.semantic;
   return result;
+}
+
+// Saved Harta evidence and the live platform reader use the same thread contract.
+export function savedComment(s) {
+  const source=s.sourceType==='search_summary' && !s.searchVerification ? 'summary' : 'live';
+  return {id:s.recordId||s.id,source,platform:s.platform,noteId:s.workId,parentId:s.parentRecordId,
+    authorId:s.authorId,body:s.text||'',createdAt:s.publishedAt,signal:s};
+}
+export function assessSavedSignal(s,work,signals,now=Date.now()){
+  const thread=!s.workId ? [] : signals.filter(row=>row.customerId===s.customerId && row.workId===s.workId &&
+    row.sourceType!=='request_post' && isRealEvidence(row)).map(savedComment);
+  return assessComment(savedComment(s),work && {...work,body:work.description},now,thread);
 }

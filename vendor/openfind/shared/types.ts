@@ -69,6 +69,7 @@ export interface Lead {
   createdAt: string;
 }
 export interface LeadAssessment {
+  inquiry?: {kind:string; reason:string; priority:boolean; step:string};
   intentType?: 'purchase' | 'service' | 'interest' | 'discussion' | 'resolved' | 'restricted';
   verdict?: string;
   limitations?: string[];
@@ -291,6 +292,7 @@ export interface AcquisitionWorkflow {
   completedNoteIds: string[];
   commentIds: string[];
   leadIds: string[];
+  candidateComments?: Record<string, string>;
   currentJobId?: string;
   message: string;
   logs: Log[];

@@ -252,21 +252,22 @@ const redact = (text: string) =>
     .replace(/\+?\d[\d\s-]{9,}\d/g, '[号码已隐藏]')
     .slice(0, 1800);
 export function semanticInput(c: Comment, note: Note | undefined, comments: Comment[]) {
-  const { root, replies } = commentThread(c, comments);
+  const { root, parent, replies } = commentThread(c, comments);
   return {
     comment: redact(c.body),
     noteTitle: redact(note?.title || ''),
     thread: [
       ...(root.id !== c.id ? [root] : []),
-      ...replies.filter((x) => x.id !== c.id && x.authorId === note?.authorId).slice(0, 3),
+      ...(parent && parent.id !== root.id ? [parent] : []),
+      ...replies.filter((x) => x.authorId && x.authorId === note?.authorId).slice(0, 3),
       ...replies
-        .filter((x) => x.id !== c.id && x.authorId === c.authorId && x.authorId !== note?.authorId)
+        .filter((x) => x.authorId && x.authorId === c.authorId && x.authorId !== note?.authorId)
         .slice(0, 3),
     ].map((x) => ({
       role:
-        x.authorId === note?.authorId
+        x.authorId && x.authorId === note?.authorId
           ? 'creator'
-          : x.authorId === c.authorId
+          : x.authorId && x.authorId === c.authorId
             ? 'same_commenter'
             : 'other_commenter',
       text: redact(x.body),
