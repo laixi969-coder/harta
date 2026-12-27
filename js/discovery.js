@@ -7,7 +7,7 @@ export function demandEvidence(signal, now = Date.now(), work, thread = []) {
   const { ageDays, recent: inWindow } = demandTime(signal.publishedAt, now);
   const assessment = assessSavedSignal(signal, work, thread, now);
   const excluded = !isRealEvidence(signal) || signal.isAuthorReply || signal.status === 'excluded';
-  const blocked = assessment.stage === 'restricted' || assessment.stage === 'resolved' || Boolean(work?.authorId && work.authorId === signal.authorId);
+  const blocked = assessment.exclusions.length>0 || Boolean(work?.authorId && work.authorId === signal.authorId);
   if (assessment.exclusions.length) return {ageDays, recent:false, excerpt:'', reason:assessment.reason, blocked};
   const match = assessment.inquiry ? [text] : demandLanguage(text).demand;
   const recent = !excluded && Boolean(match) && inWindow;

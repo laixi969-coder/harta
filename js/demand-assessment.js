@@ -2,7 +2,7 @@ import { demandLanguage, demandTime } from './demand-rules.js';
 import { isRealEvidence } from './evidence-kind.js';
 import { careRequest, sharedInquiry } from './service-intent.js';
 import { refusedContact } from './contact-boundaries.js';
-export const qualificationVersion = 'intent-rules-6';
+export const qualificationVersion = 'intent-rules-7';
 /** @returns {import('../vendor/openfind/shared/types.ts').LeadAssessment} */
 export function intentScore(
   body,
@@ -31,7 +31,9 @@ export function intentScore(
     excerpt: createdAt || '无原始日期',
     points: fresh,
   });
-  const text = body.normalize('NFKC').replace(/🔗/gu, '链接');
+  const raw = body.normalize('NFKC').replace(/🔗/gu, '链接');
+  const sharedDemand = demandLanguage(raw, context);
+  const { inquiry, text } = sharedDemand;
   // A veterinary staff directory can list multiple departments. Department
   // labels alone say nothing about the reader's condition. Keep actual case
   // details and the full text of the question subject to the usual checks.
@@ -39,10 +41,8 @@ export function intentScore(
   const topic = directory ? context.replace(/(?:^|[|｜&、])\s*(?:肿瘤科|骨科)\s*(?=[|｜&、]|$)/gm,' ') : context;
   const sensitive =
     /hpv|hiv|艾滋|宫颈|尖锐湿疣|癌症|肿瘤|感染(?!力)|确诊|治疗|病情|抑郁|焦虑症|怀孕|孕\d*周|\d+周.{0,10}生|🤰|不孕|性取向|宗教信仰|脱发|米诺(?!骨牌)|骨科|足弓塌陷/iu.test(
-      text + '\n' + String(topic).normalize('NFKC'),
+      raw + '\n' + String(topic).normalize('NFKC'),
     );
-  const sharedDemand = demandLanguage(body, context);
-  const { inquiry } = sharedDemand;
   const resolved = sharedDemand.resolved ||
     /我买了(?![^，,。]{0,14}[，,。].{0,5}(?:想|要|怎么)预约)|我买的.{0,30}(?:残留|怎么|问题|坏)/.exec(
       text.replace(/(?:还没|没|未)买/g, '尚未购'),
@@ -92,7 +92,13 @@ export function intentScore(
           : costComparison || vague
             ? 'interest'
             : 'discussion';
-  if (inquiry && !costComparison) intentType = inquiry.priority ? 'service' : 'interest';
+  if (inquiry && !costComparison) intentType = inquiry.priority ? (inquiry.kind==='purchase'?'purchase':'service') : 'interest';
+  const uncommitted = /(?:老板|客户|对方|公司).{0,4}(?:说|表示|通知).{0,4}(?:不买了|不需要了|取消|已选别家)/.test(raw) ||
+    /(?:投资.{0,16}(?:生意|收益|回报)|纯交流|只是看看|只想了解|先了解|暂不考虑|预算.{0,4}(?:没定|未定|待定))/.test(text) ||
+    (/预算/.test(text) && !inquiry?.priority && !path && !sharedDemand.scenario && !/我要买|想买|要订|能做|想做/.test(text)) ||
+    (sharedDemand.conditional && !sharedDemand.scenario && !inquiry?.priority && !/[?？]|吗|能否/.test(text)) ||
+    /^(?:求助|想了解|求推荐|预算|求方案)[!。?\s]*$/.test(text);
+  if(uncommitted && demand)intentType='interest';
   if (sharedDemand.scenario && !costComparison) {
     // With equal recency a specific constraint outranks a bare request for a link (+20).
     evidence.push({ label:'具体适配、交付或替换需求，仍需核对条件', excerpt:sharedDemand.scenario[0], points:25 });
@@ -125,14 +131,14 @@ export function intentScore(
     intentType = 'resolved';
   }
   if (sharedDemand.reported) {
-    exclusions.push('转述他人的预约问题，缺少本人需求');
+    exclusions.push('仅有转述或引用，缺少本人需求');
     intentType = 'discussion';
   }
   if (seller) {
     exclusions.push(`疑似推广而非购买咨询：${seller[0]}`);
     intentType = 'discussion';
   }
-  if (refusedContact({}, [{text}])) {
+  if (refusedContact({}, [{text:raw}])) {
     exclusions.push('本人已明确拒绝联系');
     intentType = 'resolved';
   }
@@ -161,7 +167,7 @@ export function intentScore(
   if (ageDays !== null && ageDays > 7)
     limitations.push('超出本流程近7天窗口，不自动加入本次候选；需人工确认需求是否仍存在');
   const verdict = {
-    purchase: '购买渠道或产品咨询',
+    purchase: inquiry?.reason || '购买渠道或产品咨询',
     service: inquiry?.reason || '设计或改造服务咨询',
     interest: inquiry?.reason || '一般兴趣，待确认购买计划',
     discussion: '普通讨论，无购买证据',
@@ -170,7 +176,7 @@ export function intentScore(
   }[intentType];
   return {
     version: qualificationVersion,
-    ...(inquiry && !exclusions.length && !costComparison ? {inquiry} : {}),
+    ...(inquiry && !exclusions.length && !costComparison ? {inquiry:uncommitted ? {...inquiry,priority:false} : inquiry} : {}),
     assessedAt: new Date(now).toISOString(),
     score,
     intentType,

@@ -16,5 +16,15 @@ test('business matching uses explicit text; unknown location never becomes an in
  assert.equal(businessFit('代理加盟报价',{excludeTerms:'加盟'}).eligible,false);
  assert.equal(businessFit('请问床垫多少钱',{needTerms:'床垫,沙发',serviceArea:'上海'}).eligible,true);
  assert.match(businessFit('请问床垫多少钱',{serviceArea:'上海'}).reason,/人工核实/);
+ assert.equal(businessFit('求购电脑',{needTerms:'求购,投影仪'}).eligible,false);
+ assert.equal(businessFit('求购投影仪',{needTerms:'求购,投影仪'}).eligible,true);
  assert.equal(businessFit('不错',{needTerms:'床垫'}).eligible,false);
+});
+
+test('batch filters check the buyer’s own area and terms, never a quoted enquiry',()=>{
+ assert.equal(businessFit('同事问上海能不能装，我在杭州想装投影仪',{serviceArea:'杭州',needTerms:'投影仪'}).eligible,true);
+ assert.equal(businessFit('同事想买投影仪，我在杭州想做家具',{needTerms:'投影仪'}).eligible,false);
+ assert.equal(businessFit('上海能上门安装吗',{serviceArea:'杭州'}).eligible,false);
+ assert.equal(businessFit('人在上海，可以远程吗',{serviceArea:'杭州、线上'}).eligible,true);
+ assert.equal(businessFit('人在上海，需要上门',{serviceArea:'杭州、线上'}).eligible,false);
 });

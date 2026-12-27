@@ -3,7 +3,7 @@ import { isRealEvidence } from './evidence-kind.js';
 const normalize = value => String(value || '').normalize('NFKC').trim().toLowerCase();
 const items = rows => [...new Set(rows.map(s=>s.trim()).filter(s=>s && s.length<=80))].slice(0,30);
 const split = value => String(value || '').split(/[、，,；;。/\n]+/).map(s=>s.trim()).filter(Boolean);
-const excludedPrefix = /^(?:我们|本店|公司)?(?:暂时|目前|暂)?(?:不接|不做|不承接|不提供|不支持)[：: ]*/u;
+const excludedPrefix = /^(?:我们|本店|公司)?(?:暂时|目前|暂)?(?:不接|不做|不承接|不提供|不支持|不包含|不包括|不含|不销售|不卖)[：: ]*/u;
 const servicePrefix = /^(?:我们|本店|公司)?(?:只|仅|主要)?(?:主营|专做|做|提供|接单|承接|专注于?|可做|支持|开设)[：: ]*/u;
 const locationPrefix = /^(?:我们|本店|本公司|公司)?(?:目前)?(?:只|仅|主要)?在([\p{Script=Han}、/]{2,20}?)(?=提供|承接|主营|专做|做|开设)/u;
 const serviceList = value => split(value).flatMap(t=>t.split(/(?<=.{2})(?:和|以及|与)(?=.{2})/u));
@@ -14,7 +14,7 @@ const generic = /^(?:未分类|其他行业|其他|服务|产品|业务|不限|�
 export function inferBusinessScope(customer={}, acquisition={}) {
   const areas=split(customer.city).flatMap(s=>s.split(/\s+/));
   const limitedAreas=[];
-  const services=(acquisition.products||[]).filter(p=>p.customerId===customer.id &&
+  const services=(acquisition.products||[]).filter(p=>customer.id && p.customerId===customer.id &&
     p.status==='active' && isRealEvidence(p) && p.name).map(p=>p.name);
   const excluded=[];
   for(const [field,material] of [['pitch',customer.pitch],['sales',customer.salesMaterial]]){
@@ -26,8 +26,8 @@ export function inferBusinessScope(customer={}, acquisition={}) {
         targets.push(...serviceList(local[1]));
         clause=clause.slice(local[0].length);
       }
-      const region=/^(?:只接|仅接|限于|服务地区|服务区域|服务城市)[：: ]*(.+)$/u.exec(clause)?.[1];
-      if(region && serviceList(region).every(t=>areas.includes(t)||t.endsWith('市')||t.match(knownPlace)?.[0]===areaKey(t))){
+      const region=/^(?:只接|仅接|限于|只服务|仅服务|服务地区|服务区域|服务城市|服务范围)[：: ]*(.+)$/u.exec(clause)?.[1];
+      if(region && serviceList(region).every(t=>areas.includes(t)||t.endsWith('市')||t.match(knownPlace)?.[0]===areaKey(t)||anywhere.test(t)||remote.test(t)||shipping.test(t))){
         limitedAreas.push(...serviceList(region));
         continue;
       }
@@ -49,7 +49,7 @@ export function inferBusinessScope(customer={}, acquisition={}) {
 }
 
 export function businessScopeFor(acquisition, customer) {
-  return acquisition.businessScopes?.find(s=>s.customerId===customer.id) || inferBusinessScope(customer,acquisition);
+  return acquisition.businessScopes?.find(s=>s.customerId===customer.id && isRealEvidence(s)) || inferBusinessScope(customer,acquisition);
 }
 
 // Only the buyer's words are evidence. Neither IP location nor the creator's
@@ -66,12 +66,17 @@ const places=['北京','上海','天津','重庆','香港','澳门',...Object.ke
 const street='路|大街|街道|大道|[东西南北]路';
 const streetStart=new RegExp('^(?:'+street+')','u');
 const knownPlace=new RegExp('(?:'+places.join('|')+')(?!'+street+')','gu');
+const provinceCity = new RegExp('('+Object.keys(provinceCities).join('|')+')省?([\\p{Script=Han}]{2,6}?)(?<![上超夜集菜])市(?!场)','gu');
 const explicitCity = /(?:^|[，,。；;、/\s]|地址|地点|位置)(?:我家在|我在|人在|坐标|地址|送到|寄到|位于|来|去|到|是|不在|不是|不去|不来)?[:： ]*([\u4e00-\u9fff]{2,6})(?<![上超夜城集菜])市(?!场)/gu;
-const anywhere = /^(?:全国(?:各地|范围)?|不限(?:地区|城市)?|线上|全球|全网)$/u;
+const anywhere = /^(?:全国(?:各地|范围内?|服务)?|不限(?:地区|城市)?|全球)$/u;
+const remote = /^(?:全国|异地)?(?:可|支持|可做)?(?:线上|在线|远程|全网)(?:服务|交付|办理)?$/u;
+const shipping = /^全国(?:可|支持)?(?:发货|配送|邮寄|包邮|寄送)$/u;
 const areaKey = area=>normalize(area).replace(/(?:全市|市区|市|全省|省)$/u,'');
+const negation=/(?:不(?:在|是|用|要|需要|考虑|打算|想|接|提供|承接|接受)?|并非|无需|不必)(?:要|想|需要)?(?:上门|帮忙|帮我)?(?:做|安装|装|更换|换|维修|修|去|来|到)?$/u;
 function mentioned(text,term,qualifies){
   for(let at=text.indexOf(term);at>=0;at=text.indexOf(term,at+term.length)){
-    if(/(?:不(?:在|是|用|要|做|需要|考虑|打算|想|接|提供|承接)?|并非)(?:做|安装|装|更换|换|维修|修|去|来|到)?$/u.test(text.slice(Math.max(0,at-5),at)))continue;
+    const before=text.slice(Math.max(0,at-16),at);
+    if(negation.test(before) || /(?:不在|不是|不去|不来)[\p{Script=Han}]{2,4}省$/u.test(before))continue;
     if(!qualifies||qualifies(at))return true;
   }
   return false;
@@ -89,7 +94,7 @@ function serviceTerms(terms=[]){
     // Don't join an unrelated repair and an appliance from separate clauses.
     const verb=({更换:'更?换',换:'更?换',维修:'(?<!装)维?修',修:'(?<!装)维?修',安装:'安?装(?!修)',装:'安?装(?!修)'})[operation]||operation;
     const before=verb && new RegExp(verb+'(?:一下|一个|个|旧|新)?$','u');
-    const after=verb && new RegExp('^(?:能不能|能否|能|可以|想|要|请问|怎么|单独|上门|需要|想要){0,3}'+verb,'u');
+    const after=verb && new RegExp('^(?:能不能|能否|能|可以|想|要|请问|怎么|单独|上门|需要|想要|帮我|帮忙){0,4}'+verb,'u');
     return {noun,before,after};
   }).filter(({noun})=>noun.length>=2&&!generic.test(noun));
   return text=>{
@@ -102,48 +107,109 @@ function serviceTerms(terms=[]){
   };
 }
 
+// An inferred business description often contains several specialties.
+// Match distinctive words only as hints, never as a confirmed project.
+function inferredWords(terms){
+  const words=new Set();
+  // Keep compound subjects intact, e.g. remove 家具 from 全屋定制家具.
+  // Use the same conservative boundaries in the browser and the service.
+  for(const term of terms.map(normalize)){
+    if(term.includes('家装'))words.add('装修');
+    const subject=term.replace(/(?:交易|租赁|买卖|租售|销售|零售)$/,'');
+    if(subject===term || subject.length<2)continue;
+    words.add(subject);
+    const object=subject.replace(/^汽车$/,'车').replace(/^房屋$/,'房');
+    if(/(?:租赁|租售)$/.test(term))words.add('租'+object);
+    if(/(?:交易|买卖|销售|零售|租售)$/.test(term)){
+      words.add('买'+object);
+      words.add('购'+object);
+    }
+  }
+  for(const term of terms.map(normalize).flatMap(t=>[t,t.replace(operations,'')])){
+    if(!/^[\p{Script=Han}]{4,12}$/u.test(term))continue;
+    for(const word of [term.slice(0,-2),term.slice(2),term.slice(0,2),term.slice(-2)]){
+      if(!generic.test(word) && !/^(?:公司|专业|主营|提供|机构|团队|家庭|个人|国内|上门|安装|维修|培训|咨询|课程|二手|交易|买卖|零售|租售|客户|设计|项目|配送|门店|经营|销售|定制|采购|租赁|开发|平台|技术|品牌|需要|用户|中国|行业|企业|商品|工作室)$/.test(word))words.add(word);
+    }
+  }
+  return [...words].sort((a,b)=>b.length-a.length);
+}
+
+// A transaction verb describes the role, not what the buyer wants.
+// When the business also names items, require an item to match.
+/** @param {string[]} services */
+export function serviceSubjects(services) {
+  const subjects=services.filter(term=>!/^(?:买|购买|求购|采购|租|租赁|求租|出租|出售|接单|外包|服务|咨询|预约)$/u.test(normalize(term)));
+  return subjects.length?subjects:services;
+}
+
 export function demandScopeMatcher(acquisition, customer) {
   const scope=businessScopeFor(acquisition, customer);
   const confirmed=acquisition.businessScopes?.includes(scope);
-  const regions=scope.areas||[];
-  const areas=regions.some(s=>anywhere.test(normalize(s)))?[]:regions.map(areaKey).filter(Boolean);
+  const services=scope.services||[];
+  const regions=(scope.areas||[]).map(normalize);
+  const modes=[...regions,...services.map(normalize)];
+  const online=modes.some(s=>remote.test(s)), delivery=modes.some(s=>shipping.test(s));
+  const locations=regions.filter(s=>!remote.test(s)&&!shipping.test(s));
+  const areas=locations.some(s=>anywhere.test(s))?[]:locations.map(areaKey).filter(Boolean);
   // Adding a district to a city must not turn off the city check. A district
   // by itself does not identify a city, so keep unfamiliar locations unknown.
   const named=areas.flatMap(area=>area.match(knownPlace)||[]);
-  const checkCity=areas.length>0 && (named.length>0 || regions.every(s=>s.endsWith('市')));
+  const checkCity=areas.length>0 && (named.length>0 || locations.every(s=>s.endsWith('市')));
   // 杭州 accepts “浙江杭州” but does not cover all of 浙江 unless explicitly listed.
   const provinces=areas.filter(area=>Object.hasOwn(provinceCities,area));
-  const allowed=new Set([...areas,...named,...named.map(city=>provinceOf.get(city)).filter(Boolean)]);
-  for(const province of provinces)for(const city of provinceCities[province].split(' '))allowed.add(city);
-  const services=scope.services||[];
-  const accepted=serviceTerms(services),excluded=serviceTerms(scope.excluded);
+  // A saved province + city is a city restriction, even for an unlisted city.
+  const aliases=new Set(areas);
+  for(const area of areas) {
+    const city=area.match(/^[\p{Script=Han}]{2,4}省([\p{Script=Han}]{2,6})$/u)?.[1];
+    if(city && !city.includes('市'))aliases.add(city);
+    for(const name of named)if(provinceOf.has(name) && provinceOf.get(name)+name===area)aliases.add(name);
+  }
+  for(const province of provinces)for(const city of provinceCities[province].split(' '))aliases.add(city);
+  const localNames=[...aliases];
+  const allowed=new Set([...localNames,...named,...named.map(city=>provinceOf.get(city)).filter(Boolean)]);
+  for(const area of locations)for(const [, ,city] of area.matchAll(provinceCity))allowed.add(city);
+  const unlisted=locations.filter(s=>s.endsWith('市')&&!s.match(knownPlace));
+  const subjects=serviceSubjects(services);
+  const hints=confirmed?[]:inferredWords(subjects);
+  const accepted=serviceTerms(subjects),excluded=serviceTerms((scope.excluded||[]).map(s=>s.replace(excludedPrefix,'')));
   return raw=>{
     const text=normalize(raw);
     const omit=excluded(text);
     if(omit.complete)return {review:true,reason:'原话提到'+(confirmed?'不承接项目':'资料中的限制')+'「'+omit.term+'」，请核对'};
-    const local=areas.find(area=>mentioned(text,area,at=>!streetStart.test(text.slice(at+area.length))));
-    const {term:service,complete}=accepted(text);
-    if(checkCity){
+    const local=localNames.find(area=>mentioned(text,area,at=>!streetStart.test(text.slice(at+area.length))));
+    const {term,complete}=accepted(text);
+    const service=term || hints.find(word=>mentioned(text,word));
+    // A remote option does not expand the area for an on-site visit.
+    const asks=terms=>terms.some(t=>mentioned(text,t));
+    const offsite=checkCity && ((online && asks(['远程','线上','在线'])) ||
+      (delivery && asks(['发货','配送','邮寄','包邮','寄送','寄到']))) &&
+      !asks(['上门','现场','线下','到店','面授','到场']);
+    if(checkCity && !offsite){
       const cities=text.match(knownPlace)||[];
+      for(const [,province,city] of text.matchAll(provinceCity)){
+        if(!provinces.includes(province))cities.push(city);
+      }
       // An unfamiliar 市 can be compared to another city but not to a province.
       if(!provinces.length)for(const [,location] of text.matchAll(explicitCity)){
         const name=location.replace(/^.*省/u,'');
         if(name && !name.match(knownPlace))cities.push(name);
       }
-      const city=cities.find(s=>!allowed.has(s) && mentioned(text,s));
+      // A province prefix on an otherwise exact city match is not a second destination.
+      const city=cities.find(s=>!allowed.has(s) && mentioned(text,s,at=>
+        !unlisted.some(name=>text.startsWith(s+'省'+name,at))));
       if(city)
         return {review:true,reason:'原话提到「'+city+'」，与'+(confirmed?'服务地区':'资料城市')+'「'+areas.join('、')+'」不同，请核实服务地点'};
     }
-    if(!service && !local)return {tier:0,reason:services.length&&areas.length?'项目和服务地点待核实':areas.length?'服务地点待核实':services.length?'项目待核实':''};
+    if(!service && !local)return {tier:0,unmatchedService:services.length>0,inferred:!confirmed,reason:offsite?'异地交付方式待核实':services.length&&areas.length?'项目和服务地点待核实':areas.length?'服务地点待核实':services.length?'项目待核实':''};
     const facts=[service&&(complete?'项目':'相关词')+'「'+service+'」',local&&'地区「'+local+'」'].filter(Boolean);
     if(services.length&&!service)facts.push('项目待核实');
-    if(areas.length&&!local)facts.push('服务地点待核实');
+    if(areas.length&&!local)facts.push(offsite?'异地交付方式待核实':'服务地点待核实');
     if(service&&!complete)facts.push('具体项目待核实');
     // Within each local / unknown area group, a matched action wins ties.
     const tier=service?(local?4:2)+Number(complete):local&&!services.length?1:0;
     // A noun alone can rank a lead for review. Reusing an old query requires
     // the actual service, including its action when the business names one.
-    return {tier,matchedProject:complete,
+    return {tier,matchedProject:complete,unmatchedService:!!services.length&&!service,inferred:!confirmed,
       reason:'原话提到'+facts.join('，')+(confirmed?'':'（按业务资料推测）')};
   };
 }

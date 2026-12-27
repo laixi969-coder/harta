@@ -34,3 +34,49 @@ it.each(['杭州河北路能送到吗？','杭州，不在河北，可以上门�
   '不把街道名、否定地点、同城地址或上市时间判为异地 %s',text=>{
     expect(check(['杭州'],text).review).toBeFalsy();
   });
+
+it('按省市层级匹配完整地址和简称，不把同省另一市算作本市，也不误判被否定的地址',()=>{
+  const area=['河北省保定市'];
+  for (const text of ['河北省保定市需要橱柜安装','保定市需要橱柜安装','保定需要橱柜安装']) {
+    expect(check(area,text)).toMatchObject({tier:5,matchedProject:true});
+  }
+  expect(check(area,'河北省廊坊市能安装吗？').review).toBe(true);
+  expect(check(['保定市'],'河北省保定市莲池区橱柜安装')).toMatchObject({tier:5});
+  expect(check(['河北省保定市莲池区'],'河北省保定市莲池区橱柜安装')).toMatchObject({tier:5});
+  expect(check(['江苏苏州'],'江苏省盐城市能上门吗？').review).toBe(true);
+  expect(check(['江苏苏州'],'苏州橱柜安装')).toMatchObject({tier:5});
+  expect(check(area,'我在山东省，可以上门吗？').review).toBe(true);
+  expect(check(['浙江省杭州市'],'杭州橱柜安装')).toMatchObject({tier:5});
+  expect(check(['河北省'],'石家庄橱柜安装')).toMatchObject({tier:5});
+  expect(check(['杭州'],'我不在浙江省宁波市，我在杭州，橱柜安装怎么预约？')).toMatchObject({tier:5});
+  expect(check(['杭州'],'不在浙江省宁波市，改到上海了，能上门吗？').reason).toContain('上海');
+});
+
+it('已声明的远程、寄送和现场范围不互相放宽，明确全国服务仍支持异地',()=>{
+  const mixed=['杭州','可远程'];
+  expect(check(mixed,'上海可以远程咨询吗？').review).toBeFalsy();
+  expect(check(['杭州','线上'],'上海线下能上门吗？').review).toBe(true);
+  expect(check(mixed,'上海不接受远程，可以上门吗？').review).toBe(true);
+  expect(check(['杭州'],'我在上海，能线上咨询吗？').review).toBe(true);
+  expect(check(['杭州','全国发货'],'能寄到上海吗？').review).toBeFalsy();
+  expect(check(['杭州','全国发货'],'上海能上门吗？').review).toBe(true);
+  expect(check(['杭州','全国范围内'],'上海能上门吗？').review).toBeFalsy();
+  expect(inferBusinessScope({city:'杭州',pitch:'服务地区：全国，提供咨询'})).toMatchObject({
+    areas:['全国'], services:['咨询'],
+  });
+});
+
+it('排除项目要匹配买家的实际请求，否定和换序不把限制项当成想要的服务',()=>{
+  const own={customerId:'a',areas:['全国'],services:['拉篮清洗'],excluded:['拉篮安装','大型配件']};
+  const other={customerId:'b',areas:['长沙'],services:['拉篮安装'],excluded:['拉篮清洗']};
+  const workspace={businessScopes:[other,own]};
+  const match=demandScopeMatcher(workspace,{id:'a'});
+  expect(match('我在杭州，拉篮可以帮我安装吗').review).toBe(true);
+  expect(match('大型配件怎么买？').review).toBe(true);
+  expect(match('不需要上门安装拉篮，只想拉篮清洗')).toMatchObject({matchedProject:true});
+  expect(match('不是要拉篮安装，想问拉篮清洗')).toMatchObject({matchedProject:true});
+  expect(demandScopeMatcher(workspace,{id:'b'})('长沙需要拉篮安装')).toMatchObject({tier:5});
+  expect(inferBusinessScope({id:'a',pitch:'提供清洗，不包含安装、不销售大型配件'})).toMatchObject({
+    services:['清洗'],excluded:['安装','大型配件']
+  });
+});

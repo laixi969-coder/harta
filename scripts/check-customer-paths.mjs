@@ -75,7 +75,13 @@ try {
  await nav('prospecting');
  const q=page.locator('#cm-opportunities');
  await q.locator('[data-candidate]').first().waitFor();
+ // A broad kitchen-remodeling profile cannot verify the specific basket
+ // replacement in the post. It stays reviewable alongside the price question.
+ assert.equal(await q.locator('[data-candidate]').count(),1);
+ assert.match(await q.locator('[data-candidate]').innerText(),/滑轨/);
+ await q.locator('[data-cm=hub-tab][data-id=review]').click();
  assert.equal(await q.locator('[data-candidate]').count(),2);
+ await q.locator('[data-candidate]').filter({hasText:'求助原帖'}).getByText(/需确认能否承接/).waitFor();
  await snap('02-opportunities');
  const monitor=q.locator('.hub-monitor');
  await monitor.locator(':scope > summary').click();
