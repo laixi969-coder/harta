@@ -2,7 +2,9 @@ import { savedComment, assessComment, intentScore, laterDecision } from './deman
 import { demandLanguage, demandPriority, ambiguousFollowUp } from './demand-rules.js';
 import { demandScopeMatcher } from './demand-scope.js';
 import { isRealEvidence, isResearchComment } from './evidence-kind.js';
-import { blockedContactIdentities, contactIdentity, pendingRefusals, refusedContact } from './contact-boundaries.js';
+import { contactIdentity, refusedContact } from './contact-boundaries.js';
+import { qualificationDirectory } from './lead-qualification.js';
+import { calibrateReady } from './outcome-ranking.js';
 import { publicationIdentity } from './publication-identity.js';
 
 // A work is not a reply to a specific offer. Require an ask of its own.
@@ -15,24 +17,49 @@ const ranked = (a,b) => b.score-a.score || (Date.parse(b.publishedAt)||0)-(Date.
 
 // All unreviewed evidence stays available in the archive. Only a reviewed post
 // becomes a stored signal. Recompute its evidence on the server before accepting.
-export function opportunities(a,customerId,now=Date.now(),customer={}) {
+export function opportunities(a,customerId,now,customer) {
+  return opportunityView(a,customerId,now,customer).queue;
+}
+
+export function opportunityView(a,customerId,now=Date.now(),customer={}) {
   const matchScope=demandScopeMatcher(a,customer?.id===customerId?customer:{id:customerId});
   const scoped = key => (a[key]||[]).filter(x=>x.customerId===customerId && isRealEvidence(x));
   const works=new Map(scoped('works').map(w=>[w.id,w]));
   const byUrl=new Map(scoped('publications').filter(p=>p.status==='published'&&p.url)
     .map(p=>[p.platform+publicationIdentity(p.platform,p.url),p]));
   const signals=scoped('signals'), seenPosts=new Set(), threads=new Map();
-  const optedOut=pendingRefusals(a,customerId,now);
-  const blocked=blockedContactIdentities(a,customerId,undefined,undefined,optedOut);
-  const leads=new Map(scoped('leads').map(l=>[identity(l),l]));
+  const publication=w=>w && byUrl.get(w.platform+publicationIdentity(w.platform,w.url));
+  const sourceOf=(s,w,pub)=>s.sourceType==='request_post'?'求助原帖':
+    s.sourceType==='search_summary'?'搜索摘要':pub?'作品咨询':w?'评论':'录入';
+  const directory=qualificationDirectory(a,customerId,now);
+  const {optedOut}=directory, blocked=new Set(directory.blockedIdentities);
+  // A duplicate account cannot revoke a refusal or hide an explicit person link.
+  const leads=new Map(), duplicates=new Set();
+  for(const {lead} of directory.contacts.values()){
+    if(!lead.platform || !lead.authorId?.trim())continue;
+    const key=identity(lead), previous=leads.get(key);
+    if(previous){
+      const first=contactIdentity(previous), next=contactIdentity(lead);
+      duplicates.add(first);
+      duplicates.add(next);
+      const conflicting=previous.personId && lead.personId && first!==next;
+      if(conflicting || blocked.has(first) || blocked.has(next)){
+        blocked.add(first);
+        blocked.add(next);
+      }
+    }
+    if(!previous || (!previous.personId && lead.personId))leads.set(key,lead);
+  }
+  const leadFor=row=>row.authorId?leads.get(identity(row)):undefined;
   const ready=[], review=[], research=[];
   const priorities=new Map();
   function consider(s,w,result,post=false) {
-    const key=identity(s), language=demandLanguage(s.text), lead=leads.get(key);
-    if ((lead?blocked.has(contactIdentity(lead)):optedOut.has(contactIdentity(s)))||refusedContact({},[s])||w?.organization?.archived||result.exclusions.length||
+    const language=demandLanguage(s.text), lead=leadFor(s);
+    const refused=lead?blocked.has(contactIdentity(lead)):optedOut.has(contactIdentity(s));
+    if (refused||refusedContact({},[s])||w?.organization?.archived||result.exclusions.length||
         s.openfindSemantic?.verdict==='resolved') return;
-    const pub=w && byUrl.get(w.platform+publicationIdentity(w.platform,w.url));
-    const source=post?'求助原帖':s.sourceType==='search_summary'?'搜索摘要':pub?'作品咨询':w?'评论':'录入';
+    const pub=publication(w);
+    const source=sourceOf(s,w,pub);
     const inquiry=result.inquiry;
     const item={...s,sourceLabel:source,existingId:lead?.id,publicationId:pub?.id,
       recent:result.withinSevenDays,actionable:inquiry?.priority===true,context:result.threadEvidence,score:result.score,reason:language.scenario?'有具体适配、交付或替换条件':result.verdict,
@@ -86,7 +113,7 @@ export function opportunities(a,customerId,now=Date.now(),customer={}) {
     const thread=threads.get(id)||[],note={...w,body:w.description};
     for(const c of thread) if(c.signal.status==='pending'&&!c.signal.isAuthorReply)
       consider(c.signal,w,assessComment(c,note,now,thread));
-    if(w.owned||!w.url||seenPosts.has(id)||byUrl.has(w.platform+publicationIdentity(w.platform,w.url)))continue;
+    if(w.owned||!w.url||seenPosts.has(id)||publication(w))continue;
     const text=[w.title,w.description].filter(Boolean).join('\n').slice(0,6000);
     if(advertising.test(text))continue;
     const result=intentScore(text,w.publishedAt,'',now);
@@ -101,7 +128,13 @@ export function opportunities(a,customerId,now=Date.now(),customer={}) {
     consider(s,null,intentScore(s.text||'',s.publishedAt,'',now));
   const distinct=new Map();
   for(const row of ready.sort((a,b)=>priorities.get(b).fit-priorities.get(a).fit ||
-      priorities.get(b).rank-priorities.get(a).rank || ranked(a,b)))
-    if(!distinct.has(identity(row)))distinct.set(identity(row),row);
-  return {ready:[...distinct.values()],review:review.sort((a,b)=>Number(b.recent)-Number(a.recent)||Number(b.actionable)-Number(a.actionable)||ranked(a,b)),research:research.sort(ranked)};
+      priorities.get(b).rank-priorities.get(a).rank || ranked(a,b))){
+    const key=contactIdentity(leadFor(row) || row);
+    if(!distinct.has(key))distinct.set(key,row);
+  }
+  const queue={ready:[...distinct.values()],review:review.sort((a,b)=>Number(b.recent)-Number(a.recent)||Number(b.actionable)-Number(a.actionable)||ranked(a,b)),research:research.sort(ranked)};
+  const accounts=new Map(scoped('accounts').map(account=>[account.id,account]));
+  const calibration=calibrateReady(queue.ready,priorities,{directory,accounts,signals,works,sourceOf,now,
+    duplicates,publication});
+  return {queue,calibration,directory};
 }

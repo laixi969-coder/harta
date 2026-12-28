@@ -80,9 +80,21 @@ try {
   await draft.locator('[name=accountId]').selectOption({label:'小红书 · 验收发布账号'});
   await draft.locator('button[type=submit]').click();await page.getByText('回复草稿',{exact:true}).waitFor();
   await page.locator('[data-nav=content-home]').click();await page.locator('#cm-content-home [data-cm=legacy]').click();
+  // Ensure the inquiry form was initially rendered before this publication.
+  const received=page.locator('[data-acq-form=inquiry] [name=receivedAt]');
+  const beforePublication=await received.inputValue();
+  await page.waitForFunction(value=>Date.now()>=Date.parse(value)+1000,beforePublication);
   const prepare=page.locator('[data-acq-form=prepare-publication]');await prepare.locator('[name=accountId]').selectOption({label:'小红书 · 验收发布账号'});await prepare.locator('button[type=submit]').click();
-  const pub=page.locator('[data-acq-form=publication]');await pub.waitFor();await pub.locator('[name=url]').fill('https://www.xiaohongshu.com/explore/published-fixture');await pub.locator('[name=confirmed]').check();await pub.locator('button[type=submit]').click();
+  const pub=page.locator('[data-acq-form=publication]');await pub.waitFor();
+  const publishedAt=await pub.locator('[name=publishedAt]').inputValue();
+  assert.ok(Date.parse(publishedAt)>Date.parse(beforePublication));
+  await pub.locator('[name=url]').fill('https://www.xiaohongshu.com/explore/published-fixture');await pub.locator('[name=confirmed]').check();await pub.locator('button[type=submit]').click();
   await page.getByRole('button',{name:'登记这篇带来的咨询'}).click();
+  assert.ok(Date.parse(await received.inputValue())>=Date.parse(publishedAt),'新咨询不能沿用旧页面的时间');
+  await received.fill(beforePublication);
+  await page.locator('[data-acq-stage]').selectOption('all');
+  assert.equal(await received.inputValue(),beforePublication,'重绘不应覆盖用户修改的咨询时间');
+  await received.fill(publishedAt);
   const inquiry=page.locator('[data-acq-form=inquiry]');await inquiry.locator('[name=authorName]').fill('验收用户');await inquiry.locator('[name=text]').fill('看了刚发布的内容，想了解怎样安排。');await inquiry.locator('[name=evidence]').fill('验收消息凭证');await inquiry.locator('details > summary').click();await inquiry.locator('[name=authorId]').fill('fixture-user');await inquiry.locator('[name=messageId]').fill('fixture-message');await inquiry.locator('button[type=submit]').click();
   await page.locator('#acq-lead-detail').getByText('看了刚发布的内容，想了解怎样安排。',{exact:true}).waitFor();
   const follow=page.locator('[data-acq-form=followup]');await follow.locator('[name=stage]').selectOption('沟通中');await follow.locator('[name=note]').fill('验收：已核实需求，待确认时间');await follow.locator('[name=nextStep]').fill('核对现场条件');await follow.locator('button[type=submit]').click();

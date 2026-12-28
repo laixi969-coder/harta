@@ -8,6 +8,17 @@ export function replyBeforeInquiry(sent, incoming) {
     messageTime(sent)<messageTime(incoming);
 }
 
+// A response in the same recorded minute may have preceded the send.
+export function latestSendTime(message, at=messageTime(message)) {
+  return message.sentPrecision==='minute' ? Math.floor(at/60000)*60000+59999 : at;
+}
+
+// Edits in a closed stage do not renew the date of the conversion.
+export function currentStageEvent(target) {
+  const stages=(target.events||[]).filter(e=>isRealEvidence(e)&&e.stage);
+  return stages[stages.findLastIndex(e=>e.stage!==target.stage)+1];
+}
+
 // datetime-local omits zero seconds. A confirmed reply in that same minute
 // cannot predate the message it answers. Never round an earlier minute up.
 export function confirmedSentAt(value, incoming, precision) {

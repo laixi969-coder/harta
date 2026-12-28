@@ -2,7 +2,7 @@ import { contactIdentity, qualificationDirectory, qualificationStarts } from './
 import { commentTime, publicationPrecedes } from './publication-attribution.js';
 import { reachableAt, verifiedLeadSignal } from './contact-boundaries.js';
 import { isRealEvidence } from './evidence-kind.js';
-import { messageTime, replyBeforeInquiry, threadKey, unansweredMessages } from './conversation-state.js';
+import { currentStageEvent, latestSendTime, messageTime, replyBeforeInquiry, threadKey, unansweredMessages } from './conversation-state.js';
 
 export const rejectedReasons=['地区不符','预算不符','已解决','同行推广','需求不明','无法联系','产品不符','重复'];
 const time=v=>Date.parse(v)||0;
@@ -166,8 +166,7 @@ export function acquisitionReport(a,id,days=7,now=Date.now()){
       if(m.source==='openfind_inbox'&&!m.sentAt)continue;
       // An inverted legacy reply cannot turn the original inquiry into a response.
       if(replyBeforeInquiry(m,incoming.get(m.replyTo)))continue;
-      const lastPossible=m.sentPrecision==='minute'?Math.floor(at/60000)*60000+59999:at;
-      sent.set(threadKey(m),first(sent.get(threadKey(m)),lastPossible));
+      sent.set(threadKey(m),first(sent.get(threadKey(m)),latestSendTime(m,at)));
     }
     for(const m of messages){
       if(m.direction!=='inbound')continue;
@@ -188,9 +187,7 @@ export function acquisitionReport(a,id,days=7,now=Date.now()){
     // outside this window must not suppress a separate purchase within it.
     for(const target of [lead,...scopes.map(s=>s.opportunity).filter(Boolean)]){
       if(target.stage==='已成交'||target.stage==='已结束'){
-        // Editing a won order must not create a new conversion this week.
-        const stages=(target.events||[]).filter(e=>isRealEvidence(e)&&e.stage);
-        const closed=stages[stages.findLastIndex(e=>e.stage!==target.stage)+1];
+        const closed=currentStageEvent(target);
         if(target.stage==='已结束'){
           if(target!==lead && inWindow(time(closed?.at)))endedNeeds++;
           continue;

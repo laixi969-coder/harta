@@ -40,13 +40,22 @@ const form = (key,action,body,attrs='') => `<form class="acq-form" data-acq-form
 const submit = (text,disabled=false) => `<button class="btn" type="submit" ${disabled?'disabled':''}>${text}</button>`;
 function stash() {
   document.querySelectorAll('[data-acq-form]').forEach(f=>{
-    const values={};for(const field of f.elements)if(field.name&&field.matches('input,select,textarea'))values[field.name]=field.type==='file'?field.files:field.type==='checkbox'?field.checked:field.value;
-    formDrafts.set(f.dataset.formKey,values);
+    const values={},editing=f.dataset.editing;
+    for(const field of f.elements){
+      if(!field.name || !field.matches('input,select,textarea'))continue;
+      // Hidden forms are rendered at login. Don't freeze their clock until the
+      // operator starts a draft, or a new inquiry can predate its publication.
+      if(field.type==='datetime-local' && field.defaultValue && !editing)continue;
+      values[field.name]=field.type==='file'?field.files:field.type==='checkbox'?field.checked:field.value;
+    }
+    formDrafts.set(f.dataset.formKey,{values,editing});
   });
 }
 function restore() {
   document.querySelectorAll('[data-acq-form]').forEach(f=>{
-    const values=formDrafts.get(f.dataset.formKey);if(!values)return;
+    const draft=formDrafts.get(f.dataset.formKey);if(!draft)return;
+    const {values,editing}=draft;
+    if(editing)f.dataset.editing=editing;
     for(const field of f.elements)if(field.name&&field.matches('input,select,textarea')&&Object.hasOwn(values,field.name)){if(field.type==='file'){if(values[field.name]?.length)field.files=values[field.name];}else if(field.type==='checkbox')field.checked=values[field.name];else {field.value=values[field.name];if(field.name==='workId'&&f.dataset.formKey?.startsWith('benchmark-attach-')&&field.selectedIndex<0&&field.options.length)field.selectedIndex=0;}}
   });
 }
@@ -366,7 +375,11 @@ function openPath(which) { taskId='';tab=which;clearTopicPool();topicPoolPage=0;
 export function installAcquisitionUI(context) {
   ctx=context;
   installAgentUI({...ctx,getSelected:()=>selected,picker:customerPicker,api,refresh:refreshAcquisition,render:renderAcquisitionUI,accounts:()=>{ctx.nav('acquisition');document.getElementById('acq-connection-panel').open=true;document.getElementById('acq-accounts').scrollIntoView({block:'start'});}});
-  document.body.addEventListener('input',e=>{if(e.target.matches('[data-benchmark-search]'))filterBenchmarkChoices(e.target.form);});
+  document.body.addEventListener('input',e=>{
+    const f=e.target.closest('[data-acq-form]');
+    if(f)f.dataset.editing='true';
+    if(e.target.matches('[data-benchmark-search]'))filterBenchmarkChoices(e.target.form);
+  });
   document.body.addEventListener('change',e=>{
     if(e.target.matches('[data-form-key^=benchmark-batch-] input[type=checkbox]'))filterBenchmarkChoices(e.target.form);
     if(e.target.matches('[data-acq-business]')){stash();selected=e.target.value;ctx.setBusiness?.(selected);leadId=taskId='';status='pending';origin=stage='all';page=leadPage=resultsPage=teardownWorkPage=teardownAuthorPage=topicPoolPage=0;clearTopicPool();renderAcquisitionUI();}

@@ -75,6 +75,15 @@ try {
  await nav('prospecting');
  const q=page.locator('#cm-opportunities');
  await q.locator('[data-candidate]').first().waitFor();
+ const outcomes=q.locator('details[data-cm-detail="c1:outcome-ranking"]');
+ const toggle=outcomes.locator(':scope > summary');
+ assert.match(await toggle.innerText(),/沿用原排序/);
+ await toggle.press('Enter');
+ assert.match(await outcomes.innerText(),/已观察 0 人/);
+ await outcomes.locator('[data-cm=go-conversations]').click();
+ await crm.locator('h1').waitFor();
+ await nav('prospecting');
+ if(await outcomes.evaluate(el=>el.open))await toggle.press('Space');
  // A broad kitchen-remodeling profile cannot verify the specific basket
  // replacement in the post. It stays reviewable alongside the price question.
  assert.equal(await q.locator('[data-candidate]').count(),1);

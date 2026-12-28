@@ -66,7 +66,8 @@ export function qualificationDirectory(acquisition = {}, customerId, now = Date.
   }
   const policy = qualificationPolicy(acquisition, customerId);
   const contacts = new Map();
-  const leads=scoped('leads'), blockedIdentities=blockedContactIdentities(acquisition,customerId,leads,signals,pendingRefusals(acquisition,customerId,now));
+  const leads=scoped('leads'), optedOut=pendingRefusals(acquisition,customerId,now);
+  const blockedIdentities=blockedContactIdentities(acquisition,customerId,leads,signals,optedOut);
   for (const lead of leads) {
     const linkedSignals = [...new Set(lead.signalIds || [])].map(id => signals.get(id)).filter(s => s && (!s.leadId || s.leadId === lead.id));
     const incoming = (lead.messages || []).filter(m => m.direction === 'inbound' && isRealEvidence(m));
@@ -122,7 +123,7 @@ export function qualificationDirectory(acquisition = {}, customerId, now = Date.
     const summary = [...scopes].sort(resultOrder)[0];
     contacts.set(lead.id,{lead,scopes,summary,blocked});
   }
-  return {policy,contacts};
+  return {policy,contacts,optedOut,blockedIdentities};
 }
 
 function qualified(facts,condition,actions) {

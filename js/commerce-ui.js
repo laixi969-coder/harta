@@ -2,7 +2,8 @@ import { beforePublication, reviewContextText } from './outcome-context.js';
 import {businessScopeFor,inferBusinessScope,demandScopeMatcher} from './demand-scope.js';
 import {todayInbox} from './today-inbox.js';
 import {customerHub} from './customer-hub.js';
-import {opportunities as opportunityQueue} from './opportunity-queue.js';
+import {opportunities as opportunityQueue, opportunityView} from './opportunity-queue.js';
+import {outcomeWindow} from './outcome-ranking.js';
 import {acquisitionReport} from './acquisition-report.js';
 import { followupLocalTime, interactionFormData } from './conversation-state.js';
 import {shortFinder,installShortFinder} from './short-finder.js';
@@ -137,7 +138,26 @@ function businessScopePanel(){
     <div class="acts">${submit('保存承接范围')}${button('scope-suggest','从业务资料重新提取')}</div>`;
   return panel('business-scope','承接范围'+(terms?' · '+terms:'')+(saved?'':'（待确认）'),form('business-scope',body));
 }
-function opportunityHome(queue){
+function outcomePanel({groups,pending,promoted}){
+  const {history,follow,minimum}=outcomeWindow;
+  const total=groups.reduce((sum,g)=>sum+g.attempts,0);
+  const status=promoted?`${promoted} 条同分需求前移`:'沿用原排序';
+  const rows=groups.map(g=>`<article class="cm-row"><div>
+    <strong>${esc([g.platform,g.source,g.label].join(' · '))}</strong>
+    <p>${g.attempts} 人中 ${g.progressed} 人有进展</p>
+    <small>有效回复 ${g.replies} · 确认预约 ${g.appointments} · 登记成交 ${g.won}</small>
+  </div></article>`).join('');
+  return panel('outcome-ranking',`跟进结果 · ${status}`,`
+    <p>近 ${history} 天已观察 ${total} 人${pending?'，另有 '+pending+' 人未满 '+follow+' 天':''}</p>
+    ${rows}
+    ${!total && !pending?'<p class="meta">在客户跟进中登记实际发送，再根据客户来信评定需求。</p>'+button('go-conversations','客户跟进'):''}
+    <details class="cm-support"><summary>统计和排序依据</summary>
+      <p>只统计当前分级标准下，能对应一条已核实原话的首次发送。观察 ${follow} 天，每人只计一次。拒联后保留发送人数，不计进展。</p>
+      <p>根据同一会话的客户来信确认业务匹配、需求具体，才计有效回复。回复、预约和成交人数可重叠。</p>
+      <p>同平台、同来源的需求各满 ${minimum} 人，才比较三项比例（有进展、预约或成交、登记成交）。三项均不低且至少一项明显领先，才在同等匹配、同分的新候选中前移。</p>
+    </details>`);
+}
+function opportunityHome(queue,calibration){
   const latest=rows('tasks').findLast(t=>isRealEvidence(t)&&t.sourceType==='search_summary');
   const incomplete=latest&&['failed','partial'].includes(latest.status);
   return heading('主动找客','')+`<div class="acts hub-search">
@@ -150,6 +170,7 @@ function opportunityHome(queue){
   ${incomplete?panel('public-status','上次公开搜索'+(latest.status==='partial'?'结果不完整':'失败')+(latest.query?' · '+latest.query:''),
     (latest.results||[]).filter(r=>r.error||r.warning).map(r=>`<p>${esc(r.platform)} · ${esc(r.error||r.warning)}</p>`).join('')+
     '<p>公开摘要不含站内评论，可用批量采集或导入需求补充。</p>'):''}
+  ${outcomePanel(calibration)}
   ${hub.discover(queue,customer())}
   ${panel('research','任务与需求研究',`<div class="acts"><button class="btn ghost" data-acq-page="history">任务记录</button>${button('go-prospecting-archive','历史资料与目标账号')}${button('public-search','搜索公开摘要')}${button('comment-insights','评论洞察与对标拆解')}${button('keyword-scope','扩展关键词',JSON.stringify(['领域',customer().hunt||'']))}</div>`)}`;
 }
@@ -635,10 +656,9 @@ export function renderCommerceUI(background=false){
   if(!ws().customers.some(c=>c.id===businessId))businessId=ws().customers.find(c=>c.id===ws().usingId)?.id||ws().customers[0]?.id||'';
   const no=`<header class="cm-heading"><div><h1>添加业务</h1></div></header><section class="cm-onboarding">${form('business',`${field('name','业务名称','',true)}${field('pitch','你提供什么，主要帮助谁？','',true)}${field('hunt','行业（选填）')}${submit('保存，选择获客方式')}`)}</section>`;
   const updatePanel=(host,html)=>{if(!host)return;if(!background||renderedPanels.get(host)!==html)host.innerHTML=html;renderedPanels.set(host,html);};
-  const queue=businessId?opportunityQueue(data(),businessId,Date.now(),customer()):null;
-  const directory=businessId?qualificationDirectory(data(),businessId):null;
+  const {queue,directory,calibration}=businessId?opportunityView(data(),businessId,Date.now(),customer()):{};
   const incoming=directory?hub.pendingReplies(directory.contacts):[];
-  for(const [view,render]of Object.entries({workbench:()=>today(queue,directory,incoming),opportunities:()=>opportunityHome(queue),'content-home':contentHome,products,prospecting,review:reviewSignal,conversations:()=>conversations(directory,incoming),connections:connectionsView,delivery:deliveryView})){updatePanel(document.getElementById(`cm-${view}`),businessId?render():no);}
+  for(const [view,render]of Object.entries({workbench:()=>today(queue,directory,incoming),opportunities:()=>opportunityHome(queue,calibration),'content-home':contentHome,products,prospecting,review:reviewSignal,conversations:()=>conversations(directory,incoming),connections:connectionsView,delivery:deliveryView})){updatePanel(document.getElementById(`cm-${view}`),businessId?render():no);}
   mountOpenFindWorkbench(customer(), ws().customers);
   refreshNativeWorkPreview();
   updatePanel(document.getElementById('cm-content-scope'),contentScope());restore();
@@ -1011,9 +1031,9 @@ export function installCommerceUI(context){
     if(act.startsWith('today-')){
       if(busy)return;
       inbox.change(businessId,act,id,()=>{
-        const directory=qualificationDirectory(data(),businessId);
+        const {queue,directory}=opportunityView(data(),businessId,Date.now(),customer());
         const host=document.getElementById('cm-workbench');
-        const html=today(opportunityQueue(data(),businessId,Date.now(),customer()),directory,hub.pendingReplies(directory.contacts));
+        const html=today(queue,directory,hub.pendingReplies(directory.contacts));
         host.innerHTML=html;
         renderedPanels.set(host,html);
         restore();
