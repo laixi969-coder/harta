@@ -102,6 +102,7 @@ export function acquisitionReport(a,id,days=7,now=Date.now()){
   const since=now-days*day, inWindow=t=>t>0 && t>=since && t<=now;
   const rows=k=>(a[k]||[]).filter(r=>r.customerId===id&&isRealEvidence(r));
   const {contacts}=qualificationDirectory(a,id,now);
+  const entries=new Map(rows('intakes').map(x=>[x.id,x]));
   const pubs=new Map(rows('publications').filter(x=>x.status==='published').map(x=>[x.id,x]));
   const works=new Map(rows('works').map(w=>[w.id,w]));
   const tasks=new Map(rows('tasks').map(t=>[t.id,t]));
@@ -160,6 +161,17 @@ export function acquisitionReport(a,id,days=7,now=Date.now()){
       touch(time(pid?commentTime(s):s.collectedAt||s.review?.at),signalSource(s),works.get(s.workId));
     }
     const messages=(lead.messages||[]).filter(isRealEvidence);
+    // Imported history belongs to the day it happened. A later link to
+    // a publication cannot earn that publication retroactive credit.
+    const receipts=[...messages,...[lead,...scopes.map(s=>s.opportunity).filter(Boolean)].flatMap(t=>t.events||[])];
+    for(const item of receipts){
+      const r=item.receipt;
+      if(!r || !isRealEvidence(item) || r.leadId!==lead.id)continue;
+      const at=time(r.occurredAt),entry=entries.get(r.entryId);
+      if(!at||at>now||!entry)continue;
+      person.firstAt=first(person.firstAt,at);
+      touch(at,source('i:'+entry.id,entry.kind+' · '+entry.title,'入口'));
+    }
     const progress=conversationProgress(lead,messages,now);
     if(progress.sent)person.sent=true;
     if(progress.responses.size)person.responded=true;

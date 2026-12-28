@@ -80,7 +80,7 @@ export function qualificationDirectory(acquisition = {}, customerId, now = Date.
       for (const m of incoming.filter(m => m.id && typeof m.text === 'string' && m.text.trim() && (m.opportunityId || '') === (op?.id || ''))) {
         refs.push({key:'message:' + m.id,label:'客户来信',text:m.text,url:'',at:observed(m.receivedAt || (m.source==='openfind_inbox'?'':m.createdAt)),recordedAt:m.createdAt || m.receivedAt});
       }
-      const sales = !op && lead.openfindSales;
+      const sales = (op||lead).openfindSales;
       let salesSource;
       if (sales?.id && ['qualified','quoted'].includes(sales.stage) && sales.need?.trim() && sales.timing?.trim()) {
         salesSource = {key:'sales:' + sales.id,label:'已核实的销售记录',text:sales.need + ' / ' + sales.timing,
@@ -91,7 +91,7 @@ export function qualificationDirectory(acquisition = {}, customerId, now = Date.
       const evidenceVersion = refs.length + '/' + refs.reduce((last,r) => Math.max(last,time(r.recordedAt),time(r.at)),0);
       const productBasis = op ? JSON.stringify([productVersions(op.productIds,products),productVersions(op.skuIds,skus)]) : '';
       const assessment = (op || lead).qualification;
-      const derived = !assessment && salesSource ? {fit:'unknown',need:'specific',commitment:'none',sourceKey:salesSource.key,
+      const derived = !assessment && salesSource ? {fit:'unknown',need:'specific',commitment:'none',productBasis,sourceKey:salesSource.key,
         sourceLabel:salesSource.label,quote:salesSource.text,note:'销售记录已核实需求与时间。',observedAt:salesSource.at,updatedAt:salesSource.recordedAt,policyRevision:policy.revision} : null;
       const recorded = assessment && !assessment.cleared ? assessment : derived;
       const source = recorded && refs.find(r => r.key === recorded.sourceKey);

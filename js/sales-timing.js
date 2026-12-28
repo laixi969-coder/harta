@@ -1,3 +1,4 @@
+import {activeReceipts} from './channel-receipts.js';
 import { demandLanguage } from './demand-rules.js';
 import { salesAdvice } from './sales-advice.js';
 import { conversationHold, refusedContact } from './contact-boundaries.js';
@@ -56,7 +57,7 @@ export function salesTiming({lead,op,evidence=[],messages=lead.messages||[],at=D
   if(latest && /(?:先看看|只是看看|先了解一下|考虑一下|考虑考虑|再看看|暂时不买|先不买|暂时没预算|暂时不需要)/.test(own) && !nextAt)
     return hold('客户希望先考虑，等客户回复或约定回访时间');
   if(deferredRequest(own) && !(nextAt>messageTime(latest||{})))return hold('客户指定了回访时间，请先核对并登记约定时间');
-  if(target.qualification?.commitment==='appointment')return hold('已有确认预约，按约接待，不重复邀约');
+  if(target.qualification?.commitment==='appointment'||activeReceipts(target,'booked',at).length)return hold('已有确认预约，按约接待，不重复邀约');
   if(last){
     const unanswered=sends.filter(m=>!latest||latestSendTime(m)>=messageTime(latest));
     if(unanswered.length>=2)return hold('已联系并跟进一次，等待客户回复后再继续');

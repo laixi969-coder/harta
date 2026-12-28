@@ -12,6 +12,7 @@ export function Inbox() {
     [selected, setSelected] = useState(''),
     [platform, setPlatform] = useState<Platform>('xiaohongshu'),
     [busy, setBusy] = useState(false),
+    [matchLeads, setMatchLeads] = useState(false),
     [text, setText] = useState('');
   const t = threads.find((t) => t.id === selected);
   const platformThreads = threads.filter((t) => t.platform === platform);
@@ -39,6 +40,16 @@ export function Inbox() {
     } finally {
       setBusy(false);
     }
+  }
+  async function sync() {
+    if (!matchLeads) return api('/inbox/douyin/sync', {});
+    setMatchLeads(false);
+    const {read, linked, remaining} = await api<{read:number; linked:number; remaining:number}>(
+      '/inbox/douyin/sync', { matchLeads: true },
+    );
+    notify(read
+      ? '已读取 ' + read + ' 个会话，新关联 ' + linked + ' 条线索' + (remaining ? '，另有 ' + remaining + ' 个可继续同步' : '')
+      : '未找到可唯一匹配的线索，可在会话中手动关联原评论');
   }
   async function select(thread: InboxThread) {
     setSelected(thread.id);
@@ -88,23 +99,31 @@ export function Inbox() {
             onChange={(e) => {
               setPlatform(e.target.value as Platform);
               setSelected('');
+              setMatchLeads(false);
+              setText('');
             }}
           >
             <option value="xiaohongshu">小红书</option>
             <option value="douyin">抖音</option>
           </select>
         </label>{' '}
-        <button
-          className="btn primary"
-          disabled={busy || platform === 'xiaohongshu'}
-          onClick={() => void action(() => api(`/inbox/${platform}/sync`, {}))}
-        >
-          连接并同步官方会话
-        </button>
-        {busy && <Busy text="正在处理" />}
-        <p className="field-hint">
-          小红书会话读取已停用，历史记录和草稿仍保留。抖音仅在你点击同步时读取，所有消息由你自行发送。
-        </p>
+        {platform === 'douyin' ? (
+          <>
+            <button className="btn primary" disabled={busy} onClick={() => void action(sync)}>
+              {matchLeads ? '同步匹配会话' : '连接并同步官方会话'}
+            </button>
+            {busy && <Busy text="正在处理" />}
+            <label className="field-hint" style={{display:'block'}}>
+              <input type="checkbox" checked={matchLeads} disabled={busy}
+                onChange={e => setMatchLeads(e.target.checked)} />
+              本次按用户 ID 关联唯一线索，并读取最多 5 个匹配会话的收发记录（可能标为已读）
+            </label>
+          </>
+        ) : (
+          <p className="field-hint">
+            小红书浏览器读取已停用。在 Harta「内容获客 → 咨询入口 → 新增表单或渠道」选择小红书，可授权推送或导入 CSV。
+          </p>
+        )}
       </div>
       <div className={`inbox-layout ${!platformThreads.length ? 'inbox-empty' : ''}`}>
         {platformThreads.length > 0 && <aside className="panel inbox-threads" aria-label="私信会话列表">
@@ -138,7 +157,7 @@ export function Inbox() {
                 {platformNames[t.platform]} · 会话所属账号：{t.accountName} · 会话标识：{t.nativeId}
               </p>
               <p className="field-hint">
-                最近同步：{t.syncedAt ? new Date(t.syncedAt).toLocaleString() : '尚未同步'}
+                最近读取消息：{t.messagesReadAt ? new Date(t.messagesReadAt).toLocaleString() : '暂无读取时间'}
                 。页面仅展示官方已加载的消息；时间保留平台原文，不能据此证明完整历史。
               </p>
               {t.error && (
@@ -181,14 +200,14 @@ export function Inbox() {
               </fieldset>
               {t.leadId && (
                 <p className="field-hint">
-                  原评论：{data.leads.find((l) => l.id === t.leadId)?.content}
+                  {t.matchedByPeerId ? '按用户 ID 自动关联的原评论' : '原评论'}：{data.leads.find((l) => l.id === t.leadId)?.content}
                 </p>
               )}
               <div className="inbox-messages" aria-label="真实私信消息">
                 {t.messages.map((m) => (
                   <div key={m.nativeId} className={`inbox-message ${m.direction}`}>
                     <small>
-                      {m.direction === 'incoming' ? t.name : '我'} · {m.timeLabel}
+                      {m.direction === 'incoming' ? t.name : '我'} · {m.occurredAt ? new Date(m.occurredAt).toLocaleString() : m.timeLabel || '时间未知'}
                     </small>
                     <p>
                       {m.text ||

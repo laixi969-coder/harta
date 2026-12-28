@@ -1,13 +1,15 @@
 import { Router } from 'express';
 import { refusal } from '../../../js/contact-boundaries.js';
+import { isRealEvidence } from '../../../js/evidence-kind.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { InboxThread, ReplyDraft, NativeInbox, InboxMessage } from '../shared/messages.ts';
-import type { Platform, Lead } from '../shared/types.ts';
+import type { Platform, Lead, Comment, Note } from '../shared/types.ts';
 import type { SalesCase, SalesProfile } from '../shared/sales.ts';
 import { emptySalesProfile } from '../shared/sales.ts';
 import { get, put, all, configGet } from './store.ts';
 import { browserCall } from './platforms/client.ts';
+import { douyinPeer } from './platforms/message-identity.ts';
 import { transcriptHash, threadHash } from './message-hash.ts';
 import { suggestPrivateReply } from './llm.ts';
 import { intentScore } from './domain.ts';
@@ -65,13 +67,19 @@ function syncLinkedMessages(t: InboxThread) {
   const additions = t.messages.flatMap(m => {
     const id = `im:${t.id}:${m.nativeId}`;
     if (!m.nativeId || isSystemGreeting(m) || m.kind !== 'text' || !m.text.trim()) return [];
-    if (m.direction === 'incoming') previousIncomingId = m.nativeId;
     const old = seen.get(id);
+    if (m.direction === 'incoming') previousIncomingId = m.nativeId;
     if (old) {
       const pm = old.platformMessage;
-      if (pm && !pm.occurredAt && m.occurredAt && old.kind === m.direction && old.content === m.text &&
-          pm.threadId === t.id && pm.accountId === t.accountId && pm.messageId === m.nativeId) {
+      if (!pm || old.kind !== m.direction || old.content !== m.text || pm.platform !== t.platform ||
+          pm.threadId !== t.id || pm.accountId !== t.accountId || pm.messageId !== m.nativeId)
+        throw new Error('同一平台消息编号对应的内容或身份冲突，请核实原会话');
+      if (!pm.occurredAt && m.occurredAt) {
         pm.occurredAt = m.occurredAt;
+        enriched = true;
+      }
+      if (m.direction === 'outgoing' && previousIncomingId && !pm.previousIncomingId) {
+        pm.previousIncomingId = previousIncomingId;
         enriched = true;
       }
       return [];
@@ -88,8 +96,26 @@ function syncLinkedMessages(t: InboxThread) {
     return [event];
   });
   if (!additions.length && !enriched && (!t.peerOptedOut || record.stopped)) return;
+  // The virtualized list can contain only a new reply on a later visit.
+  // Compare verified clocks in the same thread, never the order of imports.
+  const events = [...record.events, ...additions];
+  let stage = record.stage;
+  if (!record.stopped && ['new','contacted'].includes(stage) && lead.commentId && !restricted(lead.id)) {
+    let sentAt = Infinity, receivedAt = 0;
+    for (const e of events) {
+      const pm = e.platformMessage;
+      if (pm?.threadId !== t.id || pm.accountId !== t.accountId || pm.platform !== t.platform ||
+          !pm.occurredAt || !isRealEvidence(e) || !isRealEvidence(pm)) continue;
+      const when = Date.parse(pm.occurredAt);
+      if (!(when >= Date.UTC(2016, 0, 1) && when <= Date.parse(e.createdAt) && when <= Date.parse(at)) ||
+          new Date(when).toISOString() !== pm.occurredAt) continue;
+      if (e.kind === 'outgoing') sentAt = Math.min(sentAt, when);
+      if (e.kind === 'incoming') receivedAt = Math.max(receivedAt, when);
+    }
+    if (Number.isFinite(sentAt)) stage = receivedAt > sentAt ? 'replied' : 'contacted';
+  }
   put<SalesCase>('salesCases', {
-    ...record, events: [...record.events, ...additions],
+    ...record, stage, events,
     revision: record.revision + 1, updatedAt: at,
     ...(t.peerOptedOut ? {
       stopped: true, nextFollowUp: '', nextAction: '停止主动联系',
@@ -97,13 +123,20 @@ function syncLinkedMessages(t: InboxThread) {
     } : {}),
   });
 }
-export function mergeNative(data: NativeInbox): InboxThread[] {
+export function mergeNative(data: NativeInbox, matchedLeadId?: string): InboxThread[] {
   if (!data.accountId) throw new Error('没有可验证的登录身份');
-  return data.threads.map((row, position) => {
+  if (new Set(data.threads.map(r => r.nativeId)).size !== data.threads.length ||
+      data.threads.some(r => !r.nativeId)) throw new Error('平台会话标识缺失或重复');
+  const messages = data.selected?.messages;
+  if (messages && (new Set(messages.map(m => m.nativeId)).size !== messages.length ||
+      messages.some(m => !m.nativeId || !['incoming', 'outgoing'].includes(m.direction))))
+    throw new Error('平台消息标识或方向不明确，暂停同步');
+  const updates = data.threads.map((row, position) => {
     const id = stableId(data.platform, data.accountId, row.nativeId);
     const old = get<InboxThread>('inboxThreads', id);
     const selected = data.selected?.nativeId === row.nativeId ? data.selected.messages : undefined;
     const messages = selected || old?.messages || [];
+    const link = selected && matchedLeadId && !old?.leadId;
     const changed = selected && transcriptHash(messages) !== transcriptHash(old?.messages || []);
     if (old?.peerId && row.peerId && old.peerId !== row.peerId)
       throw new Error('平台会话用户身份变化，请重新核实');
@@ -121,7 +154,9 @@ export function mergeNative(data: NativeInbox): InboxThread[] {
       timeLabel: row.timeLabel,
       position,
       messages,
-      revision: (old?.revision || 0) + (changed ? 1 : 0),
+      ...(link ? { leadId: matchedLeadId, matchedByPeerId: true } : {}),
+      ...(selected ? { messagesReadAt: new Date().toISOString() } : {}),
+      revision: (old?.revision || 0) + (changed || link ? 1 : 0),
       watching: false,
       autoSuggest: false,
       peerOptedOut,
@@ -129,40 +164,100 @@ export function mergeNative(data: NativeInbox): InboxThread[] {
       syncedAt: new Date().toISOString(),
       error: selected ? '' : old?.error || '',
     };
+    return { next, selected, invalidate: changed || link };
+  });
+  // Verify all identities and any historical receipt before changing the list.
+  const selected = updates.find(u => u.selected);
+  if (selected) syncLinkedMessages(selected.next);
+  return updates.map(({next, invalidate}) => {
     put('inboxThreads', next);
-    if (changed) {
+    if (invalidate) {
       for (const d of all<ReplyDraft>('replyDrafts').filter(
-        (d) => d.threadId === id && d.status === 'pending',
+        (d) => d.threadId === next.id && d.status === 'pending',
       ))
         put('replyDrafts', { ...d, status: 'stale' });
     }
-    if (selected) syncLinkedMessages(next);
     return next;
   });
 }
-export async function syncInbox(platform: Platform, id?: string) {
-  if (locks.has(platform)) throw new Error('该平台私信操作进行中，请稍后');
+function assertAvailable(platform: Platform) {
   if (protectionStatus(platform).paused) throw new Error('平台保护暂停，请先在设置处理验证或异常');
+}
+
+async function readThread(t: InboxThread, automatic = false) {
+  assertAvailable(t.platform);
+  const result = await inboxTransport.call({
+    platform: t.platform, operation: 'read', accountId: t.accountId, nativeId: t.nativeId,
+    peerId: t.peerId, refresh: !automatic,
+  });
+  const row = result.threads.find(r => r.nativeId === t.nativeId);
+  if (result.platform !== t.platform || result.accountId !== t.accountId || result.selected?.nativeId !== t.nativeId ||
+      !row || (t.peerId && row.peerId !== t.peerId) || thread(t.id).revision !== t.revision)
+    throw new Error('平台身份或会话变化，请重新核实');
+  return result;
+}
+
+// A list refresh alone never opens a private conversation. Only the operator's
+// one-shot opt-in may read a bounded set of strictly identified live prospects.
+function matchedLead(t: InboxThread, leads: Lead[]) {
+  if (!t.peerId || !/^MS4w[\w-]+$/.test(t.peerId) || t.explicitlyUnlinked || t.stopped) return;
+  const peers = leads.filter(l => isRealEvidence(l) && l.source === 'live' && l.platform === 'douyin' && l.authorId === t.peerId);
+  const lead = t.leadId && !t.matchedByPeerId
+    ? peers.find(l => l.id === t.leadId)
+    : peers.length === 1 ? peers[0] : undefined;
+  if (!lead?.commentId || !lead.noteId || (t.leadId && t.leadId !== lead.id) || lead.status === 'archived') return;
+  const comment = get<Comment>('comments', lead.commentId), note = get<Note>('notes', lead.noteId);
+  if (!comment || !note || !isRealEvidence(comment) || !isRealEvidence(note) ||
+      comment.source !== 'live' || note.source !== 'live' || note.platform !== t.platform ||
+      comment.platform !== t.platform || comment.noteId !== note.id || comment.authorId !== t.peerId ||
+      note.authorId === t.peerId || lead.assessment?.stage === 'restricted' ||
+      restricted(lead.id) || readCase(lead.id).stopped) return;
+  return lead.id;
+}
+
+async function syncMatches(rows: InboxThread[]) {
+  const leads = all<Lead>('leads');
+  const queue = rows.flatMap(t => {
+    douyinPeer(t.nativeId, t.accountId);
+    if (rows.some(other => other !== t && other.peerId === t.peerId)) return [];
+    const id = matchedLead(t, leads);
+    return id ? [{t, id}] : [];
+  }).sort((a,b) => (a.t.messagesReadAt || '').localeCompare(b.t.messagesReadAt || ''));
+  let read = 0, linked = 0;
+  for (const {t,id} of queue.slice(0, 5)) {
+    // The lead may have been archived, manually unlinked or made ambiguous
+    // while a different tab was waiting for the official conversation.
+    if (thread(t.id).revision !== t.revision || matchedLead(t, all<Lead>('leads')) !== id) continue;
+    try {
+      const result = await readThread(t, true);
+      if (matchedLead(t, all<Lead>('leads')) !== id ||
+          result.threads.filter(r => r.peerId === t.peerId).length !== 1)
+        throw new Error('关联线索已变化，请重新核实');
+      mergeNative(result, id);
+      read++;
+      if (!t.leadId) linked++;
+    } catch (e) {
+      throw new Error('已读取 ' + read + ' 个会话，本次同步暂停。' + (e as Error).message);
+    }
+  }
+  return { read, linked, remaining: queue.length - read };
+}
+
+export async function syncInbox(platform: Platform, id?: string, matchLeads = false) {
+  if (platform !== 'douyin') throw new Error('小红书浏览器读取已停用，请通过授权渠道回传');
+  if (locks.has(platform)) throw new Error('该平台私信操作进行中，请稍后');
+  assertAvailable(platform);
   locks.add(platform);
   try {
-    const t = id ? thread(id) : undefined;
-    if (t && t.platform !== platform) throw new Error('平台与会话不符');
-    const result = await inboxTransport.call({
-      platform,
-      operation: t ? 'read' : 'list',
-      accountId: t?.accountId,
-      nativeId: t?.nativeId,
-      refresh: true,
-    });
-    if (
-      result.platform !== platform ||
-      (t &&
-        (result.accountId !== t.accountId ||
-          result.selected?.nativeId !== t.nativeId ||
-          !result.threads.some((r) => r.nativeId === t.nativeId)))
-    )
-      throw new Error('平台身份或会话变化，请重新连接');
-    return mergeNative(result);
+    if (id) {
+      const t = thread(id);
+      if (t.platform !== platform) throw new Error('平台与会话不符');
+      return mergeNative(await readThread(t));
+    }
+    const result = await inboxTransport.call({ platform, operation: 'list', refresh: true });
+    if (result.platform !== platform || result.selected) throw new Error('平台身份或会话变化，请重新连接');
+    const rows = mergeNative(result);
+    return matchLeads ? await syncMatches(rows) : rows;
   } finally {
     locks.delete(platform);
   }
@@ -180,14 +275,16 @@ router.get('/inbox', (_req, res) =>
     drafts: all<ReplyDraft>('replyDrafts').map((d) => draftView(thread(d.threadId), d)),
   }),
 );
-router.post('/inbox/:platform/sync', async (req, res) =>
-  res.json(
-    await syncInbox(
-      platformSchema.parse(req.params.platform),
-      z.string().optional().parse(req.body.threadId),
-    ),
-  ),
-);
+router.post('/inbox/:platform/sync', async (req, res) => {
+  const input = z.object({threadId: z.string().min(1).optional(), matchLeads: z.boolean().optional()})
+    .strict().refine(v => !v.threadId || !v.matchLeads).parse(req.body);
+  const platform = platformSchema.parse(req.params.platform);
+  if (platform === 'xiaohongshu') {
+    res.status(410).json({error:'小红书浏览器读取已停用，请通过授权渠道回传'});
+    return;
+  }
+  res.json(await syncInbox(platform, input.threadId, input.matchLeads));
+});
 router.put('/inbox/threads/:id', async (req, res) => {
   const input = z
     .object({
@@ -225,6 +322,8 @@ router.put('/inbox/threads/:id', async (req, res) => {
     peerOptedOut,
     stopped: input.stopped || peerOptedOut,
     leadId: input.leadId === undefined ? t.leadId : input.leadId || undefined,
+    ...(input.leadId !== undefined && input.leadId !== t.leadId
+      ? { explicitlyUnlinked: !input.leadId, matchedByPeerId: false } : {}),
     revision: t.revision + 1,
   };
   syncLinkedMessages(next);

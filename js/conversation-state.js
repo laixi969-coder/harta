@@ -34,8 +34,17 @@ export function unansweredMessages(messages = []) {
   const latest = new Map();
   const real=messages.filter(isRealEvidence);
   for (const message of real.filter(m => m.direction === 'inbound').sort((a,b) => messageTime(a)-messageTime(b))) latest.set(threadKey(message), message);
-  return [...latest.values()].filter(incoming => !real.some(message =>
-    ['sent_manual','sent_platform'].includes(message.status) && message.replyTo === incoming.id && messageTime(message) >= messageTime(incoming)));
+  const now=Date.now();
+  return [...latest.values()].filter(incoming => !real.some(message => {
+    if(!incoming.id || message.replyTo!==incoming.id)return false;
+    // Legacy operator confirmations can lack thread fields. A platform
+    // receipt needs both event times; its import time cannot prove a reply.
+    if(message.status==='sent_manual')return messageTime(message)>=messageTime(incoming);
+    if(message.status!=='sent_platform' || message.direction!=='outbound' || !message.accountId || !message.channel ||
+      threadKey(message)!==threadKey(incoming) || (message.platform && incoming.platform && message.platform!==incoming.platform))return false;
+    const sent=Date.parse(message.sentAt),received=Date.parse(incoming.receivedAt);
+    return received>0 && sent>=received && sent<=now;
+  }));
 }
 
 // Older records may only have the flag; once messages exist, their actual

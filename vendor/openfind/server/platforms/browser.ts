@@ -37,6 +37,7 @@ interface Session {
   page: Page;
   state: PlatformConnection;
   guest?: boolean;
+  douyinAccount?: { uid: string; publicId: string };
 }
 interface ReadRun {
   id: string;
@@ -83,6 +84,7 @@ function platformPage(platform: Platform, url: string) {
 }
 
 function signedOut(s: Session) {
+  delete s.douyinAccount;
   const { accountId, accountName, ...state } = s.state;
   s.state = { ...state, status: 'awaiting_login', message: '等待你完成扫码登录',
     url: s.page.url(), checkedAt: new Date().toISOString() };
@@ -129,6 +131,10 @@ async function observeIdentity(s: Session, response: Response) {
     }
     if (root.success === false || (root.status_code != null && String(root.status_code) !== '0') || !id) return;
     s.guest = false;
+    // A self-profile can supply both the numeric messaging identity and
+    // the profile link seen in the header. Never pair IDs from separate users.
+    if (s.state.platform === 'douyin' && /^[1-9]\d*$/.test(String(id)) && /^MS4w[\w-]+$/.test(user.sec_uid || ''))
+      s.douyinAccount = { uid: String(id), publicId: user.sec_uid };
     verified(s, String(id), String(user.nickname || user.nick_name || ''));
   } catch {}
 }
@@ -263,7 +269,10 @@ export async function checkLogin(platform: Platform) {
     const loginVisible = await p.getByRole('button', { name: '登录', exact: true }).first().isVisible();
     if (!platformPage(platform, p.url()) || loginVisible || identity.guest === true || s.guest)
       return signedOut(s);
-    if (identity.id) verified(s, identity.id, identity.name);
+    if (identity.id) {
+      const id = s.douyinAccount && s.douyinAccount.publicId === identity.id ? s.douyinAccount.uid : identity.id;
+      verified(s, id, identity.name);
+    }
     if (s.state.status !== 'ready') {
       s.state = { ...s.state, status: 'awaiting_login', message: '等待你完成扫码登录',
         url: p.url(), checkedAt: new Date().toISOString() };

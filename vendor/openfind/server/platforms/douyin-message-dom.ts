@@ -34,10 +34,13 @@ export async function readDouyinTranscript(
           ?.querySelectorAll('img')
           .forEach((img) => img.replaceWith(img.getAttribute('alt') || '[表情]'));
         return {
-          nativeId: String(model?.serverId || ''),
+          // Long IDs already rounded by the page cannot identify a receipt.
+          nativeId: typeof model?.serverId === 'number' && !Number.isSafeInteger(model.serverId)
+            ? 'invalid' : String(model?.serverId || ''),
           created: String(model?.createTime ?? ''),
           conversationId: String(model?.conversationId || ''),
-          sender: String(model?.sender || ''),
+          sender: typeof model?.sender === 'number' && !Number.isSafeInteger(model.sender)
+            ? '' : String(model?.sender || ''),
           me: !!n.querySelector('.messageMessageBoxisFromMe'),
           text: body?.textContent || '',
           timeLabel: n.querySelector('.MessageBoxTimetimeLayout')?.textContent || '',

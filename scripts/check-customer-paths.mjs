@@ -464,6 +464,62 @@ try {
  assert.equal((await returningLead()).stage,'沟通中');
  assert.equal((await returningLead()).messages.length,2);
  console.log('通过：暂缓后有新需求才提示恢复，人工核实后再更改阶段。');
+ // A separate sender has the entry secret, never the operator's login cookie.
+ await page.reload();await page.locator('#cm-workbench h1').waitFor();await nav('conversations');
+ await crm.locator('[data-cm=hub-connect-results]').click();
+ const feedForm=await open('hub-intake');
+ await feedForm.locator('[name=kind]').selectOption('小红书');
+ await feedForm.locator('[name=title]').fill('隔离回执');
+ const feed=await send(feedForm,'acquisition/intake');
+ const card=page.locator('.hub-item').filter({hasText:'隔离回执'});
+ assert.ok((await card.innerText()).includes(feed.secret));
+ await card.locator('[data-cm=hub-secret]').click();
+ assert.ok(!(await card.innerText()).includes(feed.secret));
+ const endpoint=origin+'/api/channel/'+feed.workspace.acquisition.intakes.at(-1).id;
+ await card.getByText('授权回传地址',{exact:true}).click();
+ assert.ok((await card.innerText()).includes(endpoint));
+ const receiptImport=await open('hub-receipts',card);
+ const csvDownload=page.waitForEvent('download');
+ await receiptImport.locator('[data-cm=hub-receipt-template]').click();
+ const receiptHeader=fs.readFileSync(await (await csvDownload).path(),'utf8').trim();
+ assert.match(receiptHeader,/回执类型,事件编号.*实付金额分/);
+ const testRow='received,csv1,seller1,csv-customer,csv-thread,'+instant(-500000)+',是,隔离批量客户,问一下怎么约课,,,,';
+ await receiptImport.locator('input[type=file]').setInputFiles({name:'receipts.csv',mimeType:'text/csv',buffer:Buffer.from(receiptHeader+'\n'+testRow)});
+ page.once('dialog',async d=>{confirmation=d.message();await d.accept();});
+ await send(receiptImport,'acquisition/channel-import');
+ assert.match(confirmation,/新增 1 条跟进回执/);
+ assert.ok((await read()).some(l=>l.authorId==='csv-customer'&&l.messages[0].receipt.method==='csv'));
+ const name='合成回执客户';
+ const event=(type,i,fields)=>({type,eventId:'receipt-'+i,accountId:'seller1',externalId:'stable1',threadId:'conversation1',
+   name,consent:true,occurredAt:instant((i-10)*60000),...fields});
+ const deliver=(events,key=feed.secret)=>fetch(endpoint,{method:'POST',headers:{authorization:'Bearer '+key,
+   'content-type':'application/json'},body:JSON.stringify({events})});
+ const receipts=[event('sent',1,{text:'我先核对可上门时段。'}),event('received',2,{text:'周五能来量尺吗？'}),
+   event('booked',3,{reference:'booking-1',scheduledAt:instant(86400000)}),event('paid',4,{reference:'order-1',amountFen:123})];
+ assert.equal((await deliver(receipts,'invalid')).ok,false);
+ assert.ok(!(await read()).some(l=>l.authorName===name));
+ assert.deepEqual(await (await deliver(receipts)).json(),{ok:true,added:4,skipped:0});
+ assert.deepEqual(await (await deliver(receipts)).json(),{ok:true,added:0,skipped:4});
+ const pending=crm.locator('.hub-incoming').filter({hasText:name});
+ const trace=person.locator('details[data-cm-detail*="receipts-"]');
+ const showReceipts=async()=>{
+   await page.reload();await page.locator('#cm-workbench h1').waitFor();await nav('conversations');
+   await crm.locator('aside [data-cm=open-contact]').filter({hasText:name}).click();
+   if(!await trace.evaluate(el=>el.open))await trace.locator(':scope > summary').click();
+   return trace.innerText();
+ };
+ const recorded=await showReceipts();
+ assert.equal(await pending.count(),1);
+ assert.match(await pending.textContent(),/周五能来量尺吗/);
+ assert.match(await progress.innerText(),/已触达.*收到回复.*已确认预约.*已成交/);
+ for(const label of ['已发送','客户来信','已确认预约','已支付','receipt-1','booking-1','order-1'])assert.ok(recorded.includes(label),label);
+ const reversals=[event('sent',5,{text:'已核对周五的安排。'}),event('cancelled',6,{reference:'booking-1'}),event('refunded',7,{reference:'order-1'})];
+ assert.deepEqual(await (await deliver(reversals)).json(),{ok:true,added:3,skipped:0});
+ const reversed=await showReceipts();
+ assert.equal(await pending.count(),0);
+ assert.doesNotMatch(await progress.innerText(),/已确认预约|已成交/);
+ for(const label of ['已支付','已取消预约','已全额退款','order-1'])assert.ok(reversed.includes(label),label);
+ console.log('通过：独立渠道授权、回执重试、来信待回、预约与实付、撤销和退款保留原始记录。');
  assert.deepEqual(errors,[]);console.log('通过：成交归因、成本、移动端、企微和广告授权回传、停用、同人去重与跨渠道禁联。');
 }finally{
  await browser?.close();

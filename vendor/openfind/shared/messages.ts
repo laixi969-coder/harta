@@ -21,6 +21,9 @@ export interface InboxThread {
   revision: number;
   position?: number;
   leadId?: string;
+  explicitlyUnlinked?: boolean;
+  matchedByPeerId?: boolean;
+  messagesReadAt?: string;
   watching: boolean;
   autoSuggest: boolean;
   stopped: boolean;

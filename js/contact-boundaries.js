@@ -62,7 +62,7 @@ export function verifiedLeadSignal(signal, workIds) {
 // its attribution platform, never the issuing channel's customer identifier.
 export function channelEntry(lead) {
   if (!/^source:[a-f0-9]{64}$/.test(lead.authorId)) return '';
-  return lead.messages?.find(m => isRealEvidence(m) && m.intake?.kind === 'channel_event')?.intake.entryId || '';
+  return lead.channelEntryId || lead.messages?.find(m => isRealEvidence(m) && m.intake?.kind === 'channel_event')?.intake.entryId || '';
 }
 
 export function contactIdentity(lead) {

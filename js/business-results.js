@@ -1,3 +1,4 @@
+import {activeReceipts} from './channel-receipts.js';
 import { outreachMoment, renewedInquiry } from './sales-timing.js';
 import { reachableAt } from './contact-boundaries.js';
 import { opportunities as opportunityQueue, opportunityView } from './opportunity-queue.js';
@@ -81,6 +82,12 @@ export function businessActions(acquisition = {}, customerId, now=Date.now(),pen
    const op=scope.opportunity,item=op||lead,grade=scope.code;
    if(replies.has(item.id)||!['A','B','C','pending','unfit'].includes(grade))continue;
    const base={id:item.id,action:op?'open-need':'open-contact',title:op?op.title:title,grade};
+   const booking=activeReceipts(item,'booked',now).sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt))
+     .find(r=>Date.parse(r.scheduledAt)>=now-86400000);
+   if(booking&&!item.nextAt){
+     list.push({...base,note:booking.channel+' · '+new Date(booking.scheduledAt).toLocaleString('zh-CN'),label:'已确认预约',rank:1,time:Date.parse(booking.scheduledAt)});
+     continue;
+   }
    const moment=outreachMoment(lead,scope,now,view.calibration.guidance);
    if(scope.review)list.push({...base,note:scope.next,label:'分级待复核',rank:due(item.nextAt)?1:2,time:Date.parse(item.nextAt)||0});
    else if(grade==='unfit')continue;

@@ -156,7 +156,12 @@ function history(context) {
     const scope=scopes.find(s=>s.scopeId===(sent.opportunityId||''));
     const origin=scope && originalSignal({...touch,scope},byId,context);
     const kind=origin && kindOf(origin.signal.text);
-    if(!origin || at<Date.parse(directory.policy.updatedAt) || sent.followupOf || !sent.accountId ||
+    // A channel-only conversation can prove an actual first send, but
+    // cannot tell us which public signal or opening to promote.
+    const direct=scope && sent.source==='channel_receipt' && sent.receipt?.type==='sent' &&
+      sent.receipt.conversationKey===sent.threadId && sent.receipt.leadId===lead.id &&
+      !(scope.opportunity?.signalIds||lead.signalIds||[]).length;
+    if((!origin&&!direct) || at<Date.parse(directory.policy.updatedAt) || sent.followupOf || !sent.accountId ||
        !sent.channel || sent.channel==='表单' || sent.intake || sent.publicationId || sent.liveSource ||
        context.accounts.get(sent.accountId)?.platform!==lead.platform || (sent.platform && sent.platform!==lead.platform)){
       excluded.source++;continue;
@@ -172,7 +177,7 @@ function history(context) {
     const incoming=new Map(lead.messages.filter(m=>isRealEvidence(m) && m.direction==='inbound' && m.id).map(m=>[m.id,m]));
     const results=(after,end)=>{
       if(blocked)return {};
-      const facts=milestonesFor(lead,scope,directory.policy,now,{
+      const facts=milestonesFor(lead,scope,directory.policy,now,{sent,
         during:value=>Date.parse(value)>after && Date.parse(value)<=end,
         replyTo:id=>sameConversation(incoming.get(id),sent,lead) && incoming.get(id)
       });
@@ -186,7 +191,7 @@ function history(context) {
       continue;
     }
     record(total,outcome,blocked);
-    if(!origin.reviewedBefore || !labels[kind]){
+    if(!origin?.reviewedBefore || !labels[kind]){
       record(unclassified,outcome,blocked);
       continue;
     }

@@ -13,6 +13,7 @@ const operationSchema = z.object({
   operation: z.enum(['list', 'read', 'send']),
   accountId: z.string().optional(),
   nativeId: idSchema.optional(),
+  peerId: idSchema.optional(),
   text: z.string().trim().min(1).max(1000).optional(),
   expectedHash: z.string().optional(),
   refresh: z.boolean().optional(),
@@ -181,7 +182,7 @@ async function dyList(page: Page, accountId: string): Promise<NativeInbox['threa
     await page.getByText('消息', { exact: true }).first().click();
   return readDouyinThreads(page, accountId);
 }
-async function dyRead(page: Page, accountId: string, nativeId: string): Promise<InboxMessage[]> {
+async function dyRead(page: Page, accountId: string, nativeId: string, peerId?: string): Promise<InboxMessage[]> {
   douyinPeer(nativeId, accountId);
   // On narrow layouts the chat layer covers the list. Use the official back control.
   if (
@@ -201,6 +202,7 @@ async function dyRead(page: Page, accountId: string, nativeId: string): Promise<
   const rows = await dyList(page, accountId);
   const index = rows.findIndex((r) => r.nativeId === nativeId);
   if (index < 0) throw new Error('抖音当前已加载列表没有此会话，请先同步列表');
+  if (peerId && peerId !== rows[index].peerId) throw new Error('抖音会话用户已变化，请重新核实');
   await page.locator('[data-e2e="conversation-item"]').nth(index).click();
   await page
     .locator('[data-stack-layer="chat"] [data-e2e="msg-input"]')
@@ -229,16 +231,24 @@ async function dyMessaging(args: z.infer<typeof operationSchema>): Promise<Nativ
     throw new Error('抖音登录账号已变化，请重新同步');
   const page = session.page;
   if (args.refresh) await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
+  const verify = async () => {
+    await assertInboxPage(page, 'douyin');
+    const current = await checkLogin('douyin');
+    if (current.status !== 'ready' || current.accountId !== accountId || !/^[1-9]\d*$/.test(accountId))
+      throw new Error('无法核实当前抖音私信账号，请重新连接');
+  };
   const result: NativeInbox = {
     platform: 'douyin',
     accountId,
     accountName: session.state.accountName || '',
     threads: await dyList(page, accountId),
   };
+  await verify();
   if (args.operation === 'list') return result;
   if (!args.nativeId) throw new Error('请选择具体会话');
-  const messages = await dyRead(page, accountId, args.nativeId);
+  const messages = await dyRead(page, accountId, args.nativeId, args.peerId);
   result.threads = await dyList(page, accountId);
+  await verify();
   result.selected = { nativeId: args.nativeId, messages };
   return result;
 }

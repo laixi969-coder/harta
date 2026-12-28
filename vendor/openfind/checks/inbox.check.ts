@@ -445,3 +445,195 @@ test('Only per-message platform times survive linking, replay and history backfi
   mergeNative(data);
   assert.equal(read().events[0].platformMessage?.occurredAt, at);
 });
+
+const before = '2026-01-03T02:00:00.000Z', afterReply = '2026-01-03T02:10:00.000Z';
+const sent = { ...msg('1001', '我先查一下可约时间。'), direction: 'outgoing' as const, occurredAt: before };
+const reply = { ...msg('1002', '周末方便吗？'), occurredAt: afterReply };
+function douyinInbox(accountId: string, count = 1) {
+  const data: NativeInbox = {
+    platform: 'douyin', accountId, accountName: '测试账号',
+    threads: Array.from({length:count}, (_,i) => ({
+      nativeId:'0:1:' + accountId + ':' + (i + 1),
+      peerId:'MS4w' + accountId + '-' + i, name:'同名客户', timeLabel:'昨天', preview:'仅有预览',
+    })),
+  };
+  const lead = (i: number, patch = {}) => {
+    const id = accountId + '-lead-' + i;
+    const noteId = 'dy:note-' + accountId, commentId = 'dy:' + id;
+    const identity = {source:'live', platform:'douyin', authorId:data.threads[i].peerId};
+    put('notes', {...identity, id:noteId, title:'公开作品', body:'', authorId:'author'});
+    put('comments', {...identity,id:commentId,noteId,body:'怎么预约',createdAt:before});
+    put('leads', { id, ...identity, commentId, noteId, name:'同名客户', ...patch });
+    return id;
+  };
+  const reads: string[] = [];
+  const serve = (messages = [sent,reply] as InboxMessage[], change?: (r:NativeInbox) => void) => {
+    inboxTransport.call = async (input: any) => {
+      assert.equal(input.platform, 'douyin');
+      if (input.operation === 'list') return data;
+      assert.equal(input.operation, 'read');
+      assert.equal(input.accountId, accountId);
+      assert.equal(input.peerId, data.threads.find(t => t.nativeId === input.nativeId)?.peerId);
+      reads.push(input.nativeId);
+      const result = structuredClone({...data, selected:{nativeId:input.nativeId, messages}});
+      change?.(result);
+      return result;
+    };
+  };
+  const list = () => all<import('../shared/messages.ts').InboxThread>('inboxThreads').filter(t => t.accountId === accountId);
+  return { data, reads, lead, serve, list, run: () => req('/inbox/douyin/sync', {matchLeads:true}) };
+}
+const sales = (id: string) => get<import('../shared/sales.ts').SalesCase>('salesCases',id);
+
+test('An explicit Douyin batch reads unique live prospects only, preserves receipts and respects manual unlink', async () => {
+  const f = douyinInbox('101', 8);
+  const id = f.lead(0);
+  f.lead(1);
+  f.lead(1, {id:'ambiguous'});
+  f.lead(2, {source:'demo'});
+  f.lead(3, {platform:'xiaohongshu'});
+  f.lead(4, {status:'archived'});
+  f.lead(5, {assessment:{stage:'restricted'}});
+  f.lead(6, {authorId:'MS4w-another-person'});
+  f.serve();
+  assert.equal((await req('/inbox/douyin/sync', {})).status, 200);
+  assert.equal((await req('/inbox/douyin/sync', {matchLeads:'true'})).status, 400);
+  assert.equal(f.reads.length, 0);
+  assert.equal(sales(id), undefined);
+  assert.deepEqual(await (await f.run()).json(), {read:1,linked:1,remaining:0});
+  const t = f.list().find(t => t.leadId === id)!;
+  assert.equal(t.matchedByPeerId, true);
+  const record = sales(id)!;
+  assert.equal(record.stage, 'replied');
+  assert.deepEqual(record.events.map(e => [e.kind,e.platformMessage?.accountId,e.platformMessage?.threadId,
+    e.platformMessage?.messageId,e.platformMessage?.occurredAt]), [
+    ['outgoing','101',t.id,sent.nativeId,before], ['incoming','101',t.id,reply.nativeId,afterReply],
+  ]);
+  assert.deepEqual(await (await f.run()).json(), {read:1,linked:0,remaining:0});
+  assert.deepEqual(sales(id),record);
+  assert.equal((await req('/inbox/threads/' + t.id,
+    {revision:t.revision, watching:false, autoSuggest:false, stopped:false, leadId:''},'PUT')).status,200);
+  assert.deepEqual(await (await f.run()).json(), {read:0,linked:0,remaining:0});
+  assert.deepEqual(f.reads,[t.nativeId,t.nativeId]);
+  assert.equal(f.list().some(r=>r.leadId), false);
+});
+
+test('A later batch prioritizes unread threads, never polls, and does not use a list timestamp as a message time', async () => {
+  const f = douyinInbox('102', 7);
+  const ids = f.data.threads.map((_,i)=>f.lead(i));
+  f.serve([{...sent,occurredAt:undefined},msg('1002')]);
+  assert.deepEqual(await (await f.run()).json(),{read:5,linked:5,remaining:2});
+  assert.equal(f.reads.length,5);
+  assert.equal(sales(ids[0])?.stage,'new');
+  assert.equal(sales(ids[0])?.events[0].platformMessage?.occurredAt,undefined);
+  assert.equal(sales(ids[6]),undefined);
+  await pollInbox();
+  assert.equal(f.reads.length,5);
+  await f.run();
+  assert.equal(new Set(f.reads).size,7);
+  assert.ok(sales(ids[6]));
+});
+
+test('Account switches, a changed peer and ambiguous message identity stop the batch before linking', async () => {
+  const f = douyinInbox('103', 2);
+  const id = f.lead(0);
+  f.lead(1);
+  for (const edit of [
+    (r:NativeInbox)=>r.accountId='104',
+    (r:NativeInbox)=>r.threads[0].peerId='MS4w-other',
+    (r:NativeInbox)=>r.selected!.nativeId=r.threads[1].nativeId,
+    (r:NativeInbox)=>r.selected!.messages.push(sent),
+    (r:NativeInbox)=>r.threads.push(r.threads[0]),
+  ]) {
+    f.serve([sent,reply], edit);
+    const count = f.reads.length;
+    assert.equal((await f.run()).status,500);
+    assert.equal(f.reads.length, count+1);
+    assert.equal(f.list().some(t => t.leadId),false);
+    assert.equal(sales(id),undefined);
+  }
+  f.serve([sent]);
+  await f.run();
+  const record = sales(id);
+  assert.equal(record?.stage,'contacted');
+  f.serve([{...sent,direction:'incoming'}]);
+  assert.equal((await f.run()).status,500);
+  assert.deepEqual(sales(id),record);
+});
+
+test('A cross-tab unlink during an official read is authoritative, and a shorter replay cannot reverse refusal', async () => {
+  const f = douyinInbox('105');
+  const id = f.lead(0);
+  f.serve([sent]);
+  await f.run();
+  const t=f.list()[0];
+  const fetchOriginal = inboxTransport.call;
+  inboxTransport.call=async (input:any)=>{
+    if(input.operation==='read') {
+      const unlink=await req('/inbox/threads/'+t.id,
+        {revision:t.revision,watching:false,autoSuggest:false,stopped:false,leadId:''},'PUT');
+      assert.equal(unlink.status,200);
+    }
+    return fetchOriginal(input);
+  };
+  assert.equal((await f.run()).status,500);
+  assert.equal(f.list()[0].leadId,undefined);
+  assert.equal(sales(id)?.events.length,1);
+  const g=douyinInbox('106');
+  const blocked=g.lead(0);
+  g.serve([sent,{...reply,text:'不要再联系我'}]);
+  await g.run();
+  assert.equal(sales(blocked)?.stopped,true);
+  assert.equal(sales(blocked)?.stage,'lost');
+  g.serve([sent]);
+  assert.equal((await (await g.run()).json()).read,0);
+  assert.equal(sales(blocked)?.events.length,2);
+});
+
+test('A newly visible response advances a prior verified send on the same thread only and never overwrites a later sale', async()=>{
+  const f=douyinInbox('107');
+  const id=f.lead(0);
+  f.serve([sent]);
+  assert.equal((await f.run()).status,200);
+  assert.equal(sales(id)?.stage,'contacted');
+  f.serve([reply]);
+  assert.equal((await f.run()).status,200);
+  assert.equal(sales(id)?.stage,'replied');
+  assert.equal(sales(id)?.events.length,2);
+  put('salesCases',{...sales(id)!,stage:'won'});
+  f.serve([{...reply,nativeId:'1003'}]);
+  await f.run();
+  assert.equal(sales(id)?.stage,'won');
+});
+
+test('No private read follows a missing original, a mismatched author, or a disabled platform', async()=>{
+  const f=douyinInbox('108', 3);
+  f.lead(0,{commentId:'not-found'});
+  const second=f.lead(1);
+  put('comments',{id:'dy:'+second,authorId:'someone-else',noteId:'dy:note-108',platform:'douyin',source:'live'});
+  f.lead(2,{demo:true});
+  f.serve();
+  assert.equal((await (await f.run()).json()).read,0);
+  assert.equal((await req('/inbox/xiaohongshu/sync',{matchLeads:true})).status,410);
+  assert.equal(f.reads.length,0);
+});
+
+test('Rounded server IDs and unconfirmed local sends cannot become platform receipts', async()=>{
+  const {readDouyinTranscript}=await import('../server/platforms/douyin-message-dom.ts');
+  const account='123',conversationId='0:1:123:456';
+  const read=(serverId:unknown)=>{
+    const item={
+      __reactFiber:{memoizedProps:{message:{serverId,sender:account,conversationId,createTime:Date.parse(before)}}},
+      querySelector(selector:string){
+        if(selector==='.messageMessageBoxisFromMe')return {};
+        if(selector==='.TextMessageTexttextInnerContent')return {cloneNode:()=>({textContent:'需要预约',querySelectorAll:()=>[]})};
+      }
+    };
+    const page={locator:()=>({evaluateAll:(fn:any)=>fn([item])})};
+    return readDouyinTranscript(page as any,account,conversationId);
+  };
+  const id='7888999999999999999';
+  assert.equal((await read(id))[0].nativeId,id);
+  assert.deepEqual(await read(0),[]);
+  await assert.rejects(read(Number(id)),/核实抖音消息身份/);
+});

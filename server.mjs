@@ -4,6 +4,7 @@ import {topicBoardAction} from './lib/topic-board.mjs';
 import {benchmarkGroupAction} from './lib/benchmark-groups.mjs';
 import {recordAccountAudience} from './lib/account-audience.mjs';
 import { customerOperations } from './lib/customer-operations.mjs';
+import { ReceiptError } from './lib/channel-receipts.mjs';
 import { manageIntake, resolveIntake, ingest, intakePage, invalidContact, importChannel } from './lib/customer-intake.mjs';
 import {wechatWorkspace} from './lib/wechat-workspace.mjs';
 import { reviewStudioText } from './lib/studio-standard-review.mjs';
@@ -249,12 +250,13 @@ const TYPES = {
 async function handleApi(req, res, url, origin) {
   const intake=url.pathname.match(/^\/api\/(consult|channel)\/([a-f0-9]{16}-[a-f0-9]{48})$/);
   if(intake && req.method==='POST'){
-    if(!rateLimit(req,'consult',15,60000)||!rateLimit(req,'intake',180,60000,intake[2]))return json(res,429,{error:'提交过于频繁，请稍后重试'});
-    const body=await readBody(req,12288);
+    const channel=intake[1]==='channel';
+    if(!rateLimit(req,intake[1],channel?120:15,60000)||!rateLimit(req,'intake',180,60000,intake[2]))return json(res,429,{error:'提交过于频繁，请稍后重试'});
+    const body=await readBody(req,channel?256*1024:12288);
     try{
-      ingest(resolveIntake(intake[2]),body,intake[1]==='channel'?req.headers.authorization||'':null);
-      return json(res,200,{ok:true});
-    }catch(e){return json(res,400,{error:[invalidContact,'渠道密钥无效','请选择将来的预约时间'].includes(e.message)?e.message:'请检查咨询信息、入口是否有效或稍后重试'});}
+      const result=ingest(resolveIntake(intake[2]),body,channel?req.headers.authorization||'':null);
+      return json(res,200,{ok:true,...result});
+    }catch(e){return json(res,400,{error:e instanceof ReceiptError||[invalidContact,'渠道密钥无效','请选择将来的预约时间'].includes(e.message)?e.message:'请检查咨询信息、入口是否有效或稍后重试'});}
   }
   const reportAccess = url.pathname.match(/^\/api\/reports\/([^/]+)\/(share|preview)$/);
   if (reportAccess) {

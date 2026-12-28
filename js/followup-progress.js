@@ -1,3 +1,4 @@
+import {activeReceipts} from './channel-receipts.js';
 import { outreachMoment } from './sales-timing.js';
 import { currentStageEvent, latestSendTime, messageTime, threadKey } from './conversation-state.js';
 import { conversationHold, refusal } from './contact-boundaries.js';
@@ -12,9 +13,12 @@ export const sameConversation=(reply,sent,lead)=>Boolean(reply && !reply.intake 
 
 // Read the answers independently of the current stage. A later quote does not
 // undo an earlier appointment. A correction or a withdrawal explicitly can.
-export function milestonesFor(lead,scope,policy,now,{during,replyTo,localMessages}){
+export function milestonesFor(lead,scope,policy,now,{during,replyTo,localMessages,sent}){
   const target=scope.opportunity||lead;
-  const won=target.stage==='已成交' && during(currentStageEvent(target)?.at);
+  const close=currentStageEvent(target);
+  const matches=r=>!sent || r.conversationKey===sent.threadId && sent.source==='channel_receipt';
+  const won=target.stage==='已成交' && during(close?.at) && (close?.type!=='channel-payment' ||
+    activeReceipts(target,'paid',now).some(r=>r.eventKey===close.eventKey && matches(r)));
   const facts=new Map();
   function record(f){
     if(!isRealEvidence(f) || !time(f.updatedAt) || time(f.updatedAt)>now)return;
@@ -26,7 +30,7 @@ export function milestonesFor(lead,scope,policy,now,{during,replyTo,localMessage
       time(e.at)>0 && time(e.at)<=now)record(e.assessment);
   }
   record(scope.assessment);
-  let replied=false,appointment=false;
+  let replied=false,appointment=activeReceipts(target,'booked',now).some(r=>matches(r) && during(r.occurredAt));
   for(const f of facts.values()){
     if(f.fit!=='yes' || f.need!=='specific' || !f.note?.trim() || time(f.updatedAt)<time(f.observedAt))continue;
     if(f.policyRevision!==policy.revision || (scope.opportunity && f.productBasis!==scope.productBasis))return null;
@@ -44,7 +48,7 @@ export function milestonesFor(lead,scope,policy,now,{during,replyTo,localMessage
   }
   // An already verified sales record can corroborate the exact customer
   // message. Never train on an inferred intent, a summary, or a copied draft.
-  const sale=!scope.opportunity && !scope.assessment && lead.openfindSales;
+  const sale=!scope.assessment && target.openfindSales;
   if(sale?.verifiedReplyId && sale.need?.trim() && sale.timing?.trim() && ['qualified','quoted','won'].includes(sale.stage)){
     const reply=replyTo(sale.verifiedReplyId);
     if(reply && reply.text===sale.need && during(reply.receivedAt) && time(reply.receivedAt)<=time(sale.qualifiedObservedAt) &&
@@ -93,6 +97,6 @@ export function followupProgress(lead,scope,policy,now=Date.now(),guidance){
   const moment=outreachMoment(lead,scope,now,guidance);
   return {sent,awaiting,canVerify,moment,responded:responses.size>0,effective:!!facts?.replied,appointment:!!facts?.appointment,
     won:(scope.opportunity||lead).stage==='已成交',active,confirm:canConfirm?message:null,
-    canStart:active && moment.phase==='opening' && !messages.some(m=>m.direction==='inbound'||['draft','copied','sent_manual','sent_platform'].includes(m.status)) &&
+    canStart:active && !facts?.appointment && moment.phase==='opening' && !messages.some(m=>m.direction==='inbound'||['draft','copied','sent_manual','sent_platform'].includes(m.status)) &&
       scope.sources.some(s=>s.key.startsWith('signal:'))};
 }

@@ -1,3 +1,4 @@
+import {activeReceipts,receiptColumns,receiptLabels} from './channel-receipts.js';
 import {renewedInquiry} from './sales-timing.js';
 import { beforePublication, reviewContextText } from './outcome-context.js';
 import {businessScopeFor,inferBusinessScope,demandScopeMatcher} from './demand-scope.js';
@@ -176,6 +177,7 @@ function outcomePanel({groups,total,unclassified,observing,pending,excluded,prom
     ${summary}
     ${pending?`<p class="meta">观察中已有 ${observing.replies} 人有效回复 · ${observing.appointments} 人预约 · ${observing.won} 人成交，暂不计入转化率。</p>`:''}
     ${review}${rows}
+    ${button('hub-connect-results','接入跟进回执')}
     ${unclassified.attempts?`<p class="meta">仅计入总览 · ${unclassified.attempts} 人在发送后核实原话或需求类别不明，不影响建议。</p>`:''}
     ${!total.attempts&&!pending?'<p>登记实际发送并核对客户回复后，在这里比较首周结果。</p>'+button('go-conversations','客户跟进'):''}
     <details class="cm-support"><summary>统计和排序依据</summary>
@@ -602,12 +604,42 @@ function focusCustomer(messageId){
   if(target.getBoundingClientRect().top>innerHeight*.42||target.getBoundingClientRect().top<70)
     target.scrollIntoView({block:'start'});
 }
+function receiptPanel(lead,scope,accounts){
+  const target=scope.opportunity||lead;
+  const trail=[];
+  for(const item of [...(lead.messages||[]).filter(m=>(m.opportunityId||'')===scope.scopeId),...(target.events||[])]){
+    if(!isRealEvidence(item))continue;
+    const r=item.receipt;
+    if(r){
+      const detail=[r.reference,r.scheduledAt?'预约 '+stamp(r.scheduledAt):'',r.amountFen?'实付 ¥'+(r.amountFen/100).toFixed(2):'',item.text];
+      const source=rows('intakes').find(x=>x.id===r.entryId);
+      trail.push({at:r.occurredAt,title:r.channel+' · '+receiptLabels[r.type],detail,
+        basis:[source?.title,r.method==='csv'?'CSV 导入':'授权系统回传','接待账号 '+r.accountId,'会话 '+r.threadId,'事件 '+r.eventId,'接收于 '+stamp(r.recordedAt)]});
+    }else if(item.source==='openfind_inbox'){
+      const account=accounts.find(a=>a.id===item.accountId);
+      trail.push({at:item.receivedAt||item.sentAt,title:lead.platform+' · '+(item.direction==='inbound'?'客户来信':'已发送'),
+        detail:[item.text],basis:[account?.name,'平台私信','会话 '+item.threadId,'消息 '+item.platformMessageId,
+          item.openfindEventId && '记录 '+item.openfindEventId,'同步于 '+stamp(item.openfindSyncedAt||item.createdAt)]});
+    }
+  }
+  const sale=target.openfindSales;
+  if(sale?.saleVerified)trail.push({at:sale.wonAt,title:'销售登记成交',detail:[sale.orderReference,'金额 '+sale.amount],basis:['沟通记录 '+sale.id,'版本 '+sale.revision]});
+  if(!trail.length && !scope.scopeId)return '';
+  const line=list=>esc(list.filter(Boolean).join(' · '));
+  const html=trail.sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0)).map(r=>
+    `<article class="hub-message"><strong>${esc(r.title)}</strong> · ${esc(stamp(r.at))}<p>${line(r.detail)}</p><small>${line(r.basis)}</small></article>`).join('');
+  return panel('receipts-'+lead.id+'-'+scope.scopeId,trail.length?'跟进凭证 · '+trail.length:'回传所需的购买需求 ID',
+    (scope.scopeId?'<p>购买需求 ID · '+esc(scope.scopeId)+'</p>':'')+html);
+}
 function progressPanel(lead,scope,policy,accounts,guidance){
   const p=followupProgress(lead,scope,policy,Date.now(),guidance);
-  if(scope.code==='blocked')return '';
+  const trail=receiptPanel(lead,scope,accounts)+(scope.scopeId?receiptPanel(lead,{scopeId:''},accounts):'');
+  if(scope.code==='blocked')return trail;
   const target=scope.opportunity||lead;
+  const bookings=activeReceipts(target,'booked').map(r=>r.channel+' · '+stamp(r.scheduledAt));
   const stages=[p.sent&&'已触达',p.effective?'有效回复':p.responded&&'收到回复',p.appointment&&'已确认预约',p.won&&'已成交'].filter(Boolean);
-  const status=stages.length?`<p class="meta" aria-label="跟进进度">${stages.join(' · ')}</p>`:'';
+  const status=(stages.length?`<p class="meta" aria-label="跟进进度">${stages.join(' · ')}</p>`:'')+
+    (bookings.length?'<p>'+esc(bookings.join(' / '))+'</p>':'')+trail;
   if(!p.active){
     const renewed=renewedInquiry(lead,scope);
     return status+(renewed?button('progress-renew','核实新需求并恢复跟进',target.id):'');
@@ -700,6 +732,7 @@ function conversations({contacts,policy},incoming,guidance){
     ${contacts.size?button('hub-directory','联系人 · '+contacts.size):button('go-prospecting','去找需求')}
     ${button('new-inquiry','登记收到的咨询','',!contacts.size)}
     <button type="button" class="btn ghost" data-acq-page="inbox">同步平台私信</button>
+    ${button('hub-connect-results','接入跟进回执')}
   </div>`;
   return heading('客户','')+toolbar+contactPanel()+`<div class="cm-conversations">
   ${hub.inbox(incoming,l?.id)}
@@ -947,15 +980,16 @@ export function installCommerceUI(context){
           if(!fields.publicationId)throw new Error('请选择已发布作品');
           await api('intake',{customerId:cId,bind:f.dataset.id,publicationId:fields.publicationId});
           notification='新咨询将归到这篇作品';
-        }else if(kind==='import'){
+        }else if(kind==='import'||kind==='receipts'){
           if(!fields.file?.size||fields.file.size>128*1024)throw new Error('请选择非空 CSV 文件，最大 128 KB');
           const csv=await fields.file.text();
           if(csv.includes('\uFFFD'))throw new Error('请另存为 UTF-8 CSV 再导入');
           const batch={customerId:cId,entryId:f.dataset.id,csv};
           const preview=await api('channel-import',batch);
+          if(Boolean(preview.results)!==(kind==='receipts'))throw new Error('请使用当前入口对应的 CSV 模板');
           const summary=Object.entries(preview.types).map(([key,n])=>key+' '+n+' 条').join('，');
           if(preview.added){
-            if(!confirm(`新增 ${preview.added} 条咨询，跳过 ${preview.skipped} 条重复记录。\n${summary}\n请确认已获授权，仅用于回复本次咨询。`))return;
+            if(!confirm(preview.results?`新增 ${preview.added} 条跟进回执，跳过 ${preview.skipped} 条重复记录。\n${summary}\n确认后会更新客户进度、预约及成交记录。请核对来源及授权。`:`新增 ${preview.added} 条咨询，跳过 ${preview.skipped} 条重复记录。\n${summary}\n请确认已获授权，仅用于回复本次咨询。`))return;
             await api('channel-import',{...batch,confirm:preview.receipt});
           }
           notification=`已导入 ${preview.added} 条，跳过重复 ${preview.skipped} 条`;
@@ -1225,11 +1259,21 @@ export function installCommerceUI(context){
     }
     if(act.startsWith('hub-')){
       try{
-        if(act==='hub-intakes'){
-          if(id){setContentWorkspaceTab('library');ctx.nav('content-home');renderCommerceUI();}
+        if(act==='hub-intakes'||act==='hub-connect-results'){
+          if(id||act==='hub-connect-results'){setContentWorkspaceTab('library');ctx.nav('content-home');renderCommerceUI();}
           else if(contentWorkspaceTab()!=='library')document.getElementById('content-tab-library')?.click();
           const area=document.querySelector('#cm-content-home .hub-intakes');
           const create=area.querySelector('[data-cm-form="hub-intake"]').closest('details');
+          if(act==='hub-connect-results'){
+            const connected=area.querySelector('[data-cm-form=hub-receipts]')?.closest('.hub-item');
+            if(connected){
+              connected.tabIndex=-1;connected.focus({preventScroll:true});connected.scrollIntoView({block:'center'});return;
+            }
+            create.open=true;
+            const select=create.querySelector('[name=kind]');
+            if(!create.querySelector('[name=title]').value)select.value='小红书';
+            select.focus({preventScroll:true});area.scrollIntoView({block:'start'});return;
+          }
           if(id){
             const item=[...area.querySelectorAll('[data-intake-publication]')].find(el=>el.dataset.intakePublication===id);
             if(item){item.tabIndex=-1;item.focus({preventScroll:true});item.scrollIntoView({block:'center'});return;}
@@ -1264,11 +1308,12 @@ export function installCommerceUI(context){
           }finally{b.disabled=false;}
           return;
         }
-        if(act==='hub-template'){
-          const content='\uFEFF事件编号,称呼,联系方式,咨询原文,咨询时间,已授权,渠道用户ID,希望预约时间\r\n';
+        if(act==='hub-template'||act==='hub-receipt-template'){
+          const receipts=act==='hub-receipt-template';
+          const content=receipts?'\uFEFF'+Object.values(receiptColumns).join(',')+'\r\n':'\uFEFF事件编号,称呼,联系方式,咨询原文,咨询时间,已授权,渠道用户ID,希望预约时间\r\n';
           const link=document.createElement('a');
           link.href=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));
-          link.download='Harta-授权咨询.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);return;
+          link.download=receipts?'Harta-跟进回执.csv':'Harta-授权咨询.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);return;
         }
         if(act==='hub-copy'){await navigator.clipboard.writeText(id);ctx.toast('已复制咨询链接');return;}
         if(act==='hub-disable'){

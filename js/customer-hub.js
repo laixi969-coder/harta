@@ -1,3 +1,4 @@
+import {activeReceipts,receiptChannels} from './channel-receipts.js';
 import { salesAdvice } from './sales-advice.js';
 import { acknowledgement, requestHold, deferredRequest, waitForCustomer } from './sales-timing.js';
 import { acquisitionReport,rejectedReasons } from './acquisition-report.js';
@@ -24,6 +25,8 @@ export function followupGuide(lead,scope,policy,question,matchScope){
   if(hold==='service'||scope?.code==='service')return {step:'先由人工核对售后事项和处理进度，暂停推荐。'};
   if(hold==='paused'||['paused','closed','won','unfit'].includes(scope?.code))return null;
   if(lead.route==='无法联系')return {step:'核对原渠道是否已恢复，先不要联系。',target:'route'};
+  const booked=activeReceipts(scope?.opportunity||lead,'booked').find(r=>Date.parse(r.scheduledAt)>=Date.now());
+  if(booked && !question)return {step:'按已确认的预约接待，核对时间和地点。',at:booked.scheduledAt};
   const match=quote&&matchScope?.(quote);
   if(match?.review)return {step:match.reason+'。确认前不承诺服务。',target:scope?'grade':''};
   if(scope?.review)return {step:scope.next,target:'grade'};
@@ -164,7 +167,7 @@ export function customerHub(ui){
       return panel('respond-'+m.id,previous?'更正已发时间':'登记实际回复',form('hub-reply',fields,l.id,'',m.id+(previous?.id||'')));
     };
     const source=s=>s?'<small>'+esc([s.title,s.accountName,s.metadataVersion&&'第 '+s.metadataVersion+' 版'].filter(Boolean).join(' · '))+'</small>':'';
-    const message=m=>`<article class="hub-message" tabindex="-1" data-message-id="${esc(m.id)}"><small>${esc(m.intake?.title||m.channel||'消息')} · ${m.direction==='inbound'?'客户来信':'已发送'} · ${m.source==='openfind_inbox'?m.sentAt||m.receivedAt?'平台时间 ':esc(m.timeLabel||'平台时间未知')+' · 同步于 ':''}${stamp(messageTime(m))}</small>
+    const message=m=>`<article class="hub-message" tabindex="-1" data-message-id="${esc(m.id)}"><small>${esc(m.receipt?.channel||m.intake?.title||m.channel||'消息')} · ${m.direction==='inbound'?'客户来信':'已发送'} · ${m.source==='openfind_inbox'?m.sentAt||m.receivedAt?'平台时间 ':esc(m.timeLabel||'平台时间未知')+' · 同步于 ':''}${stamp(messageTime(m))}</small>
       ${source(m.publicationSnapshot)}
       <p>${esc(m.text)}</p>${m.intake?`<p>授权回复${esc(m.intake.contactType||'方式')}　${esc(m.intake.contact)} ${pending.has(m.id)&&!blocked&&l.route!=='无法联系'?button('hub-copy-contact','复制',m.id):''}${m.intake.preferred?' · 希望预约 '+esc(m.intake.kind==='consultation'?new Date(m.intake.preferred).toLocaleString('zh-CN'):m.intake.preferred):''}</p>`:''}
       ${pending.has(m.id)&&!corrections.has(m.id)?guide(m):''}${replyForm(m)}
@@ -187,13 +190,13 @@ export function customerHub(ui){
     if(entries.length){
       const {contacts}=qualificationDirectory(a,c.id);
       for(const {lead} of contacts.values())for(const m of lead.messages||[]){
-        const id=m.intake?.entryId;
+        const id=m.intake?.entryId||m.receipt?.entryId;
         if(!id||m.direction!=='inbound'||!isRealEvidence(m))continue;
         if(!people.has(id))people.set(id,new Set());
         people.get(id).add(contactIdentity(lead));
       }
       for(const {lead,m} of pendingReplies(contacts)){
-        const id=m.intake?.entryId;
+        const id=m.intake?.entryId||m.receipt?.entryId;
         if(!id)continue;
         if(!pending.has(id))pending.set(id,{lead,m,count:0});
         pending.get(id).count++;
@@ -201,7 +204,7 @@ export function customerHub(ui){
     }
     const sources=pubs.map(p=>[p.id,p.platform+' · '+(p.content?.title||p.content?.cover||p.url)]);
     const create=form('hub-intake',select('publicationId','咨询来源',[['','独立入口'],...sources])+
-      select('kind','类型',['预约','报价','资料','选型','意向','企微','广告'])+field('title','对外标题','',true,'text',72)+
+      select('kind','类型',['预约','报价','资料','选型','意向',...receiptChannels,'广告'])+field('title','对外标题','',true,'text',72)+
       field('question','向客户提一个问题（选填）','',false,'text',120)+field('wecomUrl','企微官方获客链接（企微入口选填）','',false,'url',500)+
       `<p>持链接者可向「${esc(c.name)}」提交咨询。</p>`+submit('创建咨询入口'));
     return `<section class="hub-intakes"><h2>咨询入口</h2>${panel('intake-new','新增表单或渠道',create)}
@@ -221,14 +224,21 @@ export function customerHub(ui){
         }
         const secret=secrets.get(x.id);
         return `<div class="hub-item" data-intake-publication="${esc(x.publicationId||'')}"><small>${esc(x.kind)} · ${count} 位咨询 · ${esc(pub?(pub.content?.title||x.platform)+' · '+account.name:'独立入口')}</small>
-          <h3>${esc(x.title)}</h3><div class="acts">${jump}${anchor(url,'打开表单')}${button('hub-copy','复制入口',url)}${button('hub-disable','停用',x.id)}</div>
+          <h3>${esc(x.title)}</h3>${x.lastReceiptAt?`<p>已接收 ${x.receiptCount} 条跟进回执 · 最近 ${stamp(x.lastReceiptAt)}</p>`:''}<div class="acts">${jump}${anchor(url,'打开表单')}${button('hub-copy','复制入口',url)}${button('hub-disable','停用',x.id)}</div>
           ${!x.publicationId&&sources.length?panel('bind-'+x.id,'关联已发布作品',form('hub-bind',
             select('publicationId','作品',[['','请选择'],...sources])+'<p>关联后不可更换。历史咨询保留原来源。</p>'+submit('确认关联'),x.id)):''}
           ${['企微','广告'].includes(x.kind)?panel('import-'+x.id,'导入授权咨询',form('hub-import',
             button('hub-template','下载 CSV 模板')+'<label>UTF-8 CSV，最多 100 条<input name="file" type="file" accept=".csv,text/csv" required></label>'+
-            '<p>每条需注明已授权。无时区的时间按北京时间读取。</p>'+submit('预览导入'),x.id))+
-            (secret?`<p>回传密钥仅本次显示，请保存在服务端。</p><code>${esc(secret)}</code>${button('hub-secret','已保存并隐藏',x.id)}`:'')+
-            panel('webhook-'+x.id,'授权回传地址',`<code>${esc(location.origin+'/api/channel/'+x.id)}</code>`):''}</div>`;
+            '<p>每条需注明已授权。无时区的时间按北京时间读取。</p>'+submit('预览导入'),x.id)):''}
+          ${receiptChannels.includes(x.kind)?panel('receipts-import-'+x.id,'导入跟进回执',form('hub-receipts',
+            button('hub-receipt-template','下载回执模板')+'<label>UTF-8 CSV，最多 100 条<input name="file" type="file" accept=".csv,text/csv" required></label>'+
+            '<p>使用接待账号、客户和会话的稳定 ID。时间未注明时区时按北京时间读取。仅导入获授权的实际记录。</p><p>类型可填 sent、received、booked、cancelled、paid 或 refunded。填写规则见授权回传地址。</p>'+submit('预览回执'),x.id)):''}
+          ${[...receiptChannels,'广告'].includes(x.kind)?(secret?`<p>回传密钥仅本次显示，请保存在服务端。</p><code>${esc(secret)}</code>${button('hub-secret','已保存并隐藏',x.id)}`:'')+
+            panel('webhook-'+x.id,'授权回传地址',`<code>${esc(location.origin+'/api/channel/'+x.id)}</code>
+              ${receiptChannels.includes(x.kind)?`<p>由授权客服、预约或订单系统 POST JSON，使用 Authorization: Bearer 密钥。每批最多 100 条。</p>
+                <code>${esc(JSON.stringify({events:[{type:'received',eventId:'消息编号',accountId:'接待账号ID',externalId:'渠道用户ID',threadId:'会话ID',occurredAt:'2026-10-01T09:00:00+08:00',consent:true,text:'咨询原文'}]}))}</code>
+                <p>sent / received 提供消息原文 text。booked 提供预约编号 reference 和预约时间 scheduledAt。paid 提供订单编号 reference 和实付金额 amountFen（人民币分）。cancelled / refunded 提供原编号，仅支持整单取消或全额退款。</p>
+                <p>已分购买需求的客户首次关联时须指定 opportunityId。重试沿用原事件编号。</p>`:''}`):''}</div>`;
       }).join('')}</section>`;
   }
   function report(a,c){
