@@ -79,7 +79,8 @@ try {
  const toggle=outcomes.locator(':scope > summary');
  assert.match(await toggle.innerText(),/沿用原排序/);
  await toggle.press('Enter');
- assert.match(await outcomes.innerText(),/已观察 0 人/);
+ assert.match(await outcomes.innerText(),/已观察满 7 天 0 人/);
+ assert.equal(await outcomes.locator('.conversion-rates').count(),0);
  await outcomes.locator('[data-cm=go-conversations]').click();
  await crm.locator('h1').waitFor();
  await nav('prospecting');
@@ -404,8 +405,18 @@ try {
  await send(answer,'acquisition/inquiry');
  const progress=person.locator('[aria-label=跟进进度]');
  await progress.filter({hasText:/已触达.*收到回复/}).waitFor();
+ // This real-world backfill was registered after the first send. The
+ // review can still link to the correct customer without training on it.
+ await nav('workbench');
+ await page.locator('#cm-workbench [data-cm=review-home]').first().click();
+ const review=page.locator('#cm-content-home [data-cm-detail="c1:conversion-review"]');
+ await review.locator(':scope > summary').click();
+ assert.match(await review.innerText(),/观察中/);
+ await review.getByRole('button',{name:'核实 流程测试'}).click();
+ await person.getByRole('heading',{name:'流程测试'}).waitFor();
  await send(await open('confirm-progress',person.locator('details').filter({has:page.locator('summary',{hasText:'核实有效回复'})})),'acquisition/commerce');
  await progress.filter({hasText:/有效回复/}).waitFor();
+ assert.equal(await review.locator('[data-cm=open-contact]').filter({hasText:'流程测试'}).count(),0);
  // Leave the same contact's editor open on a second device before booking.
  const second=await context.newPage();
  second.setDefaultTimeout(7000);

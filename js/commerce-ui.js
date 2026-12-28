@@ -144,24 +144,46 @@ function businessScopePanel(){
     <div class="acts">${submit('保存承接范围')}${button('scope-suggest','从业务资料重新提取')}</div>`;
   return panel('business-scope','承接范围'+(terms?' · '+terms:'')+(saved?'':'（待确认）'),form('business-scope',body));
 }
-function outcomePanel({groups,pending,promoted}){
-  const {history,follow,minimum}=outcomeWindow;
-  const total=groups.reduce((sum,g)=>sum+g.attempts,0);
+function outcomePanel({groups,total,unclassified,observing,pending,excluded,promoted,toReview},key='outcome-ranking'){
+  const {history,follow,split,minimum}=outcomeWindow;
   const status=promoted?`${promoted} 条同分需求前移`:'沿用原排序';
-  const rows=groups.map(g=>`<article class="cm-row"><div>
-    <strong>${esc([g.platform,g.source,g.label].join(' · '))}</strong>
-    <p>${g.attempts} 人中 ${g.progressed} 人有进展</p>
-    <small>有效回复 ${g.replies} · 确认预约 ${g.appointments} · 登记成交 ${g.won}</small>
-  </div></article>`).join('');
-  return panel('outcome-ranking',`跟进结果 · ${status}`,`
-    <p>近 ${history} 天已观察 ${total} 人${pending?'，另有 '+pending+' 人未满 '+follow+' 天':''}</p>
-    ${rows}
-    ${!total && !pending?'<p class="meta">在客户跟进中登记实际发送，再根据客户来信评定需求。</p>'+button('go-conversations','客户跟进'):''}
+  const rate=(n,base)=>Number((n*100/base).toFixed(1))+'%';
+  const metrics={replies:'有效回复',appointments:'预约',won:'成交'};
+  const summary=total.attempts?`<div class="conversion-rates">${Object.entries(metrics).map(([id,label])=>
+    `<div>${label}率<strong>${rate(total[id],total.attempts)}</strong>${total[id]} / ${total.attempts} 人</div>`).join('')}</div>`:'';
+  const compare=(segment,type)=>{
+    const arms=segment[type],hint=segment.advice[type];
+    if(!arms.some(a=>a.attempts))return '';
+    const action=type==='opening'?'开场后 24 小时':'补充后 72 小时';
+    return `<p><b>${action}</b> · ${hint.choice?'建议'+hint.label+' · ':''}${hint.reason}</p>`+arms.map(a=>
+      `<small>${a.label} · ${a.attempts} 人（前期 ${a.earlier.attempts}，近期 ${a.recent.attempts}） · 有效回复 ${a.replies} · 预约 ${a.appointments} · 成交 ${a.won} · 拒联 ${a.blocked}</small>`).join('');
+  };
+  const rows=groups.map(g=>{
+    const recommended=g.segments.some(s=>s.advice.opening.choice||s.advice.timing.choice);
+    const breakdown=g.segments.map(s=>`<div><b>${esc([s.account,s.channel,s.productIds?.length?scopeNames(s):''].filter(Boolean).join(' · '))}</b>
+      <small>首发 · 前期 ${s.screening.earlier.attempts} 人 · 近期 ${s.screening.recent.attempts} 人</small>
+      ${compare(s,'opening')}${compare(s,'timing')}</div>`).join('');
+    return `<details class="conversion-group"><summary>${esc([g.platform,g.source,g.label].join(' · '))} · ${g.attempts} 人${recommended?' · 有建议':!g.comparable?' · 样本不足':''}
+      <small>${Object.entries(metrics).map(([k,label])=>label+' '+g[k]+'（'+rate(g[k],g.attempts)+'）').join(' · ')} · 拒联 ${g.blocked}</small></summary>
+      ${breakdown}</details>`;
+  }).join('');
+  const check=r=>button(r.scopeId?'open-need':'open-contact','核实 '+(r.name||'客户'),r.scopeId||r.leadId);
+  const review=toReview.length?`<div class="acts"><strong>${toReview.length} 人有来信待核实</strong>${toReview.slice(0,3).map(check).join('')}</div>
+    ${toReview.length>3?`<details><summary>其他待核实来信</summary><div class="acts">${toReview.slice(3).map(check).join('')}</div></details>`:''}`:'';
+  const omitted=Object.values(excluded).reduce((sum,n)=>sum+n,0);
+  return panel(key,`主动触达复盘 · ${status}`,`<div class="conversion-review">
+    <p>近 ${history} 天首发 · 已观察满 ${follow} 天 ${total.attempts} 人${pending?' · 观察中 '+pending+' 人':''}${omitted?' · 未纳入 '+omitted+' 人':''}</p>
+    ${summary}
+    ${pending?`<p class="meta">观察中已有 ${observing.replies} 人有效回复 · ${observing.appointments} 人预约 · ${observing.won} 人成交，暂不计入转化率。</p>`:''}
+    ${review}${rows}
+    ${unclassified.attempts?`<p class="meta">仅计入总览 · ${unclassified.attempts} 人在发送后核实原话或需求类别不明，不影响建议。</p>`:''}
+    ${!total.attempts&&!pending?'<p>登记实际发送并核对客户回复后，在这里比较首周结果。</p>'+button('go-conversations','客户跟进'):''}
     <details class="cm-support"><summary>统计和排序依据</summary>
-      <p>只统计当前分级标准下，能对应一条已核实原话的首次发送。观察 ${follow} 天，每人只计一次。拒联后保留发送人数，不计进展。</p>
-      <p>同一会话的回复经核实匹配且需求具体，才计有效回复。已核实的销售需求与来信原文一致时可自动计入。回复、预约和成交人数可重叠。</p>
-      <p>同平台、同来源的需求各满 ${minimum} 人，才比较三项比例（有进展、预约或成交、登记成交）。三项均不低且至少一项明显领先，才在同等匹配、同分的新候选中前移。</p>
-    </details>`);
+      ${omitted?`<p>未纳入 · 客户先咨询或收发同时 ${excluded.inbound} · 身份或时间不明 ${excluded.ambiguous} · 来源、会话或分级依据不符 ${excluded.source}</p>`:''}
+      <p>每人仅计首次主动发送，需对应一条已核实需求。三项均除以观察满 ${follow} 天的人数，可重叠。有效回复须核实同一会话的具体需求。预约须双方确认，成交以登记为准。拒联保留分母。待核实来信不计有效回复，如果核实后可能改变判断，暂不采纳建议。</p>
+      <p>开场比较先作说明后是否以一个问题收尾。补充跟进只比较客户未回复时的第二次发送，按实际间隔分组。两者各看发送后相同长度的观察期。</p>
+      <p>同业务、平台、来源、账号、渠道与产品范围内比较。前期为 ${split}–${history} 天前，近期为满 ${follow} 天至不足 ${split} 天。每组每期至少 ${minimum} 人，同一指标两期均明显领先、其他指标及拒联比例未变差才建议。仅调整同分同优先级的新需求、开场草稿和可选提醒。历史差异不能证明因果。</p>
+    </details></div>`);
 }
 function opportunityHome(queue,calibration){
   const latest=rows('tasks').findLast(t=>isRealEvidence(t)&&t.sourceType==='search_summary');
@@ -184,9 +206,10 @@ function weeklySummary(c){
   const r=acquisitionReport(data(),c.id);
   return `<button type="button" class="hub-summary" data-cm="review-home" title="查看获客分析">近 7 天 <span>首次有效 <b>${r.total}</b></span><span>成交 <b>${r.won}</b></span><span aria-hidden="true">›</span></button>`;
 }
-function today(queue,directory,incoming){
+function today(view,incoming){
+  const {queue,directory}=view;
   const now=new Date(), pending=queue.ready.length;
-  const actions=businessActions(data(),businessId,now.getTime(),pending),results=businessResults(data(),businessId,pending);
+  const actions=businessActions(data(),businessId,now.getTime(),pending,view),results=businessResults(data(),businessId,pending);
   const c=customer(), next=nextAction(c,data(),ws().contentStates || {},now,actions), packs=[...(c.drops||[]),...(c.packs||[])];
   const empty=!packs.some(isRealEvidence) && !c.demandTopics?.length && !c.topicBoard?.length &&
     !['works','signals','leads','publications'].some(key=>rows(key).some(isRealEvidence));
@@ -204,7 +227,7 @@ function today(queue,directory,incoming){
     <details class="cm-support" data-cm-detail="${businessId}:business-support"><summary>补充业务资料</summary><div class="acts">${button('open-scope','承接范围')}${button('go-products','维护产品与服务')}${button('knowledge','查看业务资料')}${button('keyword-scope','领域关键词',JSON.stringify(['领域',c.hunt||'']))}${button('keyword-scope','品牌关键词',JSON.stringify(['品牌',c.name]))}</div>${businessForm()}</details>`;
 }
 const publishingAccount=a=>isRealEvidence(a)&&['小红书','抖音','视频号','公众号','TikTok'].includes(a.platform);
-function contentHome(){
+function contentHome(calibration){
   const c=customer(),packs=c.drops||[],packPage=actionPage(packs,contentPackPages.get(businessId)||0,8);
   const livePlans=liveSources(c).map(item=>{const p=[...(c.drops||[]),...(c.packs||[])].find(pack=>pack.id===item.packId),draft=productionDraft(p,item.platform,item.index,true),attribution=liveAttributionCounts(item.id,businessId,rows('leads'));return {...item,version:draft?.version,review:draft?.fields?.liveReview||'',metrics:liveReviewSummary(draft?.fields),messageCount:attribution.messages,contacts:attribution.contacts,linkedContacts:attribution.linkedContacts};}).sort((a,b)=>(a.time||'9999').localeCompare(b.time||'9999'));
   const radarPlatform=radarFilters.get(c.id)||'all',radar=creatorRadar(c,rows('works'),{platform:radarPlatform}),weeklyTopics=Array.isArray(c.topicBoard)?c.topicBoard.filter(p=>p.bucket==='now').length:radar.nowCount;
@@ -228,7 +251,7 @@ ${hub.intakes(data(),c)}<section class="cm-after"><h2>发布与咨询</h2><div c
   button('review-open-form','登记已发布作品','owned-import'):button('review-open-form','登记发布账号','owned-account')}${button('execution-publish','手动发布说明')}${button('legacy','查看发布与来源')}${button('new-inquiry','登记收到的咨询')}</div></section>`)}
     ${tabPanel('schedule',`${contentCalendar(c)}
 <section class="cm-panel" id="content-live" tabindex="-1"><h2>直播排期与复盘</h2><p class="meta">直播时间按填写时的本地时间显示；排期、复盘和手工统计在作品的制作草稿中维护。咨询人数为汇总数字，不会自动创建联系人。复制场次会沿用脚本，时间和统计需重新填写。</p>${livePlans.length?livePlans.map(p=>`<article class="cm-row"><div><strong>${esc(p.title)}</strong><p>${p.time?esc(p.time.replace('T',' ')):'未排期'} · ${p.review?'已记录复盘':'待复盘'}</p><p class="meta">进场 ${esc(p.metrics.attendance ?? '未记录')} · 留存 ${esc(p.metrics.retained ?? '未记录')} · 咨询 ${esc(p.metrics.inquiries ?? '未记录')} · 有效咨询 ${esc(p.metrics.qualified ?? '未记录')}</p><p class="meta">留存 / 进场：${esc(p.metrics.retention)} · 有效咨询 / 咨询：${esc(p.metrics.qualifiedShare)}（手工统计，同口径时可参考）</p><p class="meta">已人工关联咨询 ${p.messageCount} 条 / ${p.contacts} 个联系人记录，与手工汇总可能重叠。</p>${p.linkedContacts.length?`<div class="acts">${p.linkedContacts.slice(0,5).map(l=>button('open-contact-history',`查看 ${l.name}`,l.id)).join('')}${p.linkedContacts.length>5?button('go-conversations',`还有 ${p.linkedContacts.length-5} 位，查看客户跟进`):''}</div>`:''}</div><div class="acts">${button('open-live','查看场次',p.id)}${button('duplicate-live','复制为新场次',JSON.stringify([p.packId,p.platform,p.index,p.version]))}${button('new-live-inquiry','登记直播咨询',p.id)}</div></article>`).join(''):'<p>暂无直播排期。可在作品制作稿中设置时间。</p>'}</section>`)}
-    ${tabPanel('review',`${ownAccountReview(c)}
+    ${tabPanel('review',`${outcomePanel(calibration,'conversion-review')}${ownAccountReview(c)}
 ${publicationReviewPanel()}`)}
     ${tabPanel('ideas',`${recentTopics(c)}${problemObservationView(c)}${topicBoardView(c,topicBoardStates.get(c.id)||{})}${demandTopics()}
 <section class="cm-panel" id="content-radar" tabindex="-1"><h2>内容雷达</h2>${shortFinder(c.id)}<div class="acts">${button('benchmark-groups','管理对标账号与作品')}</div><p class="meta">从本业务已保存的国内平台、TikTok、Instagram 和 YouTube 作品中，按业务介绍和创作者资料的词语匹配；不是热度排名，也不代表能带来线索。已检查 ${radar.sampleSize} 条${radar.truncated?'（最多最近 500 条）':''}；本周选题共安排 ${weeklyTopics}/5（含其他来源）。海外作品可作为参考，安排后默认制作小红书内容，请在选题库调整目标平台。</p><label>查看平台<select data-radar-filter aria-label="筛选雷达平台">${opts([['all','全部平台'],['小红书','小红书'],['抖音','抖音'],['公众号','公众号'],['TikTok','TikTok'],['Instagram','Instagram'],['YouTube','YouTube']],radarPlatform)}</select></label>${workImportPanel(c,'reference')}${panel('radar-import','粘贴参考样本',form('radar-import',`${select('platform','样本平台',['小红书','抖音','公众号','TikTok'])}${area('text','每条首行为标题，其余为正文；小红书和抖音样本以空行分隔，公众号文章以单独一行 --- 分隔','',true,40000)}<p class="meta">一次最多10条，每条标题最多300字、正文最多3000字；粘贴的样本及来源需自行核对，不会自动视为客户线索。</p>${submit('导入样本')}`))}${radar.items.length?radar.items.map(radarRow).join(''):`<p>${radar.hasProfile?'暂无匹配作品。可以先从主动获客读取或导入作品，再回来查看。':'先在业务资料或创作者资料中补充行业、受众和内容方向。'}</p>`}${radar.moreCandidates.length?`<details data-cm-detail="${esc(`${businessId}:radar-more`)}"><summary>更多候选（${radar.moreCandidates.length}）</summary>${radar.moreCandidates.map(radarRow).join('')}</details>`:''}${radar.discarded.length?`<details data-cm-detail="${esc(`${businessId}:radar-discarded`)}"><summary>已舍弃的作品（${radar.discarded.length}）</summary>${radar.discarded.map(w=>`<p>${esc(w.title||'未命名作品')} <label>恢复<select data-radar-work="${esc(w.id)}" data-radar-customer="${esc(c.id)}" data-previous="discard">${opts([['discard','已舍弃'],['reset','恢复候选'],['parked','移到待定']], 'discard')}</select></label></p>`).join('')}</details>`:''}</section>`)}
@@ -579,8 +602,8 @@ function focusCustomer(messageId){
   if(target.getBoundingClientRect().top>innerHeight*.42||target.getBoundingClientRect().top<70)
     target.scrollIntoView({block:'start'});
 }
-function progressPanel(lead,scope,policy,accounts){
-  const p=followupProgress(lead,scope,policy);
+function progressPanel(lead,scope,policy,accounts,guidance){
+  const p=followupProgress(lead,scope,policy,Date.now(),guidance);
   if(scope.code==='blocked')return '';
   const target=scope.opportunity||lead;
   const stages=[p.sent&&'已触达',p.effective?'有效回复':p.responded&&'收到回复',p.appointment&&'已确认预约',p.won&&'已成交'].filter(Boolean);
@@ -597,6 +620,7 @@ function progressPanel(lead,scope,policy,accounts){
   let actions='';
   const touchFields=(repeat=false)=>
     button('sales-fill',repeat?'填入跟进建议':'填入开场建议')+
+    (repeat?'':'<small class="meta" data-opening-hint role="status"></small>')+
     area('text','草稿或已发送原文','',true)+button('touch-copy','复制草稿')+clock('sentAt','实际发送时间')+
     '<label class="cm-check"><input type="checkbox" name="confirmed" required>已由本人发送，账号与内容无误</label>'+
     submit(repeat?'登记已跟进':'登记首次触达');
@@ -615,6 +639,7 @@ function progressPanel(lead,scope,policy,accounts){
     if(sender)actions+=panel('revisit-'+key,'补充一次跟进',form('follow-up',basis+hidden('revision',lead.operationRevision||0)+
       hidden('priorId',prior.id)+hidden('accountId',sender.id)+hidden('channel',prior.channel)+
       '<p class="meta">'+esc(sender.name)+' · '+esc(prior.channel)+' · '+esc(stamp(prior.sentAt))+'</p>'+
+      (moment.suggestion?'<p>'+esc(moment.suggestion)+(moment.suggestedAt>Date.now()?' · '+esc(stamp(moment.suggestedAt))+' 再提醒':'')+'</p>':'')+
       '<blockquote>'+esc(prior.text.slice(0,160))+'</blockquote>'+touchFields(true),lead.id,'',draftKey+prior.id));
   }else if(moment.phase==='wait'){
     actions+='<p class="meta">'+esc(moment.reason)+' · '+esc(stamp(moment.dueAt))+'</p>';
@@ -645,7 +670,7 @@ function progressPanel(lead,scope,policy,accounts){
   return status+actions;
 }
 
-function conversations({contacts,policy},incoming){
+function conversations({contacts,policy},incoming,guidance){
   const filters=contactFilters.get(businessId)||{};
   const badge=document.getElementById('hub-reply-count');
   if(badge){
@@ -679,7 +704,7 @@ function conversations({contacts,policy},incoming){
   return heading('客户','')+toolbar+contactPanel()+`<div class="cm-conversations">
   ${hub.inbox(incoming,l?.id)}
   <aside class="cm-panel" tabindex="-1" id="hub-directory"><h2>联系人</h2>${contactList}</aside>
-  <section class="cm-panel hub-person" tabindex="-1">${l?`<h2>${esc(l.authorName)}</h2>${progressPanel(l,scope,policy,accounts)}${hub.contact(l,contacts,scope,policy,demandScopeMatcher(data(),customer()))}${intentTrackPanel(l)}${duplicateContacts(l)}${panel(`block-${l.id}`,contact.blocked?'恢复联系':'禁止联系',form(contact.blocked?'unblock':'block',`${area('note','对方意愿或操作依据','',true)}<p class="meta">${contact.blocked?'恢复后可重新安排跟进。':'停止此联系人的营销跟进，并取消尚未发送的草稿。'}</p>${submit(contact.blocked?'记录恢复依据':'停止联系')}`,l.id))}${!contact.blocked&&l.platform!=='其他'?button('browser-contact','打开平台联系',l.id):''}<div class="cm-op-tabs">${needTabs}</div>${qualificationView(l,scope,policy,qualificationUI)}${ops.length&&l.qualification?panel(`grade-before-needs-${l.id}`,'建立购买需求前的分级',qualificationHistory(l,'',qualificationUI)):''}${panel(`new-op-${l.id}`,'新增一次购买需求',opportunityForm(l,null))}${op?`<h3>${esc(op.title)} <span class="cm-tag">${esc(op.stage)}</span></h3><p>${esc(op.productIds?.length?scopeNames(op):'产品待确认')} · ${op.skuIds?.length?op.skuIds.map(id=>esc(rows('skus').find(s=>s.id===id)?.name||'历史规格')).join('、'):'规格未确定'}</p><p>${op.amount==null?'成交金额未记录':`人工记录成交金额：${esc(op.amount)} 元`}</p><p>${esc(op.nextStep||'下一步尚未记录')}</p>${panel(`op-${op.id}`,'更新阶段、产品与下一步',opportunityForm(l,op))}${(op.signalIds||[]).map(id=>rows('signals').find(s=>s.id===id)).filter(Boolean).map(s=>`<blockquote class="cm-evidence">${esc(s.text)}${s.publicationAttribution?`<p class="meta">已人工关联作品：${esc(s.publicationAttribution.publicationTitle || '已发布作品')} · ${esc(s.publicationAttribution.note)}</p>`:''}<div>${anchor(s.url,'原始需求')}${s.workId?button('open-source','查看视频上下文',s.workId):''}</div>${s.status==='confirmed'?demandTopicEditor(l,'signal',s.id):''}</blockquote>`).join('')}
+  <section class="cm-panel hub-person" tabindex="-1">${l?`<h2>${esc(l.authorName)}</h2>${progressPanel(l,scope,policy,accounts,guidance)}${hub.contact(l,contacts,scope,policy,demandScopeMatcher(data(),customer()))}${intentTrackPanel(l)}${duplicateContacts(l)}${panel(`block-${l.id}`,contact.blocked?'恢复联系':'禁止联系',form(contact.blocked?'unblock':'block',`${area('note','对方意愿或操作依据','',true)}<p class="meta">${contact.blocked?'恢复后可重新安排跟进。':'停止此联系人的营销跟进，并取消尚未发送的草稿。'}</p>${submit(contact.blocked?'记录恢复依据':'停止联系')}`,l.id))}${!contact.blocked&&l.platform!=='其他'?button('browser-contact','打开平台联系',l.id):''}<div class="cm-op-tabs">${needTabs}</div>${qualificationView(l,scope,policy,qualificationUI)}${ops.length&&l.qualification?panel(`grade-before-needs-${l.id}`,'建立购买需求前的分级',qualificationHistory(l,'',qualificationUI)):''}${panel(`new-op-${l.id}`,'新增一次购买需求',opportunityForm(l,null))}${op?`<h3>${esc(op.title)} <span class="cm-tag">${esc(op.stage)}</span></h3><p>${esc(op.productIds?.length?scopeNames(op):'产品待确认')} · ${op.skuIds?.length?op.skuIds.map(id=>esc(rows('skus').find(s=>s.id===id)?.name||'历史规格')).join('、'):'规格未确定'}</p><p>${op.amount==null?'成交金额未记录':`人工记录成交金额：${esc(op.amount)} 元`}</p><p>${esc(op.nextStep||'下一步尚未记录')}</p>${panel(`op-${op.id}`,'更新阶段、产品与下一步',opportunityForm(l,op))}${(op.signalIds||[]).map(id=>rows('signals').find(s=>s.id===id)).filter(Boolean).map(s=>`<blockquote class="cm-evidence">${esc(s.text)}${s.publicationAttribution?`<p class="meta">已人工关联作品：${esc(s.publicationAttribution.publicationTitle || '已发布作品')} · ${esc(s.publicationAttribution.note)}</p>`:''}<div>${anchor(s.url,'原始需求')}${s.workId?button('open-source','查看视频上下文',s.workId):''}</div>${s.status==='confirmed'?demandTopicEditor(l,'signal',s.id):''}</blockquote>`).join('')}
 <div class="cm-messages">${messages.map(m=>`<article class="cm-message ${m.direction==='outbound'?'outbound':''}"><header>${m.direction==='inbound'?'收到咨询':m.status==='sent_platform'?'已发送 · 平台回读':m.status==='sent_manual'?'已发送 · 人工登记':m.status==='cancelled'?'已取消':'待审阅草稿'} · ${esc(m.channel)} <small>${m.source==='openfind_inbox'&&!m.receivedAt&&!m.sentAt?'同步于 ':''}${stamp(m.receivedAt||m.sentAt||m.createdAt)}</small></header><p class="cm-quote">${esc(m.text)}</p>${salesPlanView(m.salesPlan,m.method)}${m.direction==='inbound'?demandTopicEditor(l,'message',m.id):''}${inquirySource(m)}${liveSourceEditor(l,m)}${m.liveSourceHistory?.length?`<details><summary>来源更正记录（${m.liveSourceHistory.length}）</summary>${m.liveSourceHistory.map(h=>`<p>${stamp(h.at)} · ${esc(h.before?.title||'来源未知')} → ${esc(h.after?.title||'来源未知')} · ${esc(h.note)}</p>`).join('')}</details>`:''}${m.stale?`<p class="cm-notice">${esc(m.staleReason)}</p>`:''}${m.direction==='outbound'&&['draft','copied'].includes(m.status)?`<p class="meta">发送账号：${esc(accounts.find(a=>a.id===m.accountId)?.name||'历史账号')} · 接收对象：${esc(m.recipient)}</p><div class="acts">${!m.stale&&!contact.blocked&&l.route!=='无法联系'?button('copy-message','复制草稿',m.id)+button('execution-messages','在平台实际发送')+button('browser-message','打开平台联系',m.id):''}</div>${panel(`sent-${m.id}`,'登记实际发送',form('sent',`${field('sentAt','实际发送时间','',true,'datetime-local')}${area('note','平台发送凭证或核对依据','',true)}<label class="cm-check"><input type="checkbox" name="confirmed" required>我已在平台实际发送上述内容</label>${submit('登记已发送')}`,m.id))}`:''}</article>`).join('')||'<p>这个购买需求还没有会话记录。</p>'}</div>
 ${contact.blocked?'<p class="cm-notice">对方已拒绝联系，不能生成或复制联系草稿。</p>':`<section class="cm-agent-box"><h3>销售沟通</h3><p>草稿需审阅后复制到官方平台发送。</p><div class="acts">${button('execution-messages','人工发送说明')}</div>${['已成交','已结束'].includes(op.stage)?'<p>本次需求已结束。可新增需求或手动回复。</p>':op.manualTakeover||l.manualTakeover?'<p>已人工接管，智能体不会继续起草。</p>':form('outreach',`${select('agentId','使用智能体',[['','请选择已启用接待职责的智能体'],...agents.map(a=>[a.id,a.versions.at(-1).config.name])])}${select('accountId','发送账号',[['','请选择'],...accounts.map(a=>[a.id,a.name])])}${select('channel','联系渠道',['评论','私信'])}${select('signalId','公开回复的原评论',[['','私信可不选'],...rows('signals').filter(s=>op.signalIds?.includes(s.id)).map(s=>[s.id,s.text.slice(0,60)])])}${submit('结合上下文起草')}`,op.id)}${l.manualTakeover?panel(`resume-contact-${l.id}`,'恢复该联系人的智能体建议',form('resume-contact',`${area('note','恢复依据','',true)}${submit('恢复建议')}`,l.id)):panel(`control-${op.id}`,op.manualTakeover?'恢复建议':'人工接管',form(op.manualTakeover?'resume':'handoff',`${area('note','操作原因','',true)}${submit(op.manualTakeover?'恢复智能体建议':'接管本次需求')}`,op.id))}</section>`}
 ${panel(`inbound-${op.id}`,'登记收到的新消息',form('inquiry',`${select('accountId','接收账号',[['','请选择'],...accounts.map(a=>[a.id,a.name])])}${select('channel','渠道',['评论','私信'])}${area('text','消息原文','',true,6000)}${field('messageId','平台消息 ID（选填）')}${field('receivedAt','实际收到时间','',true,'datetime-local')}${field('evidence','来源或核对依据','',true)}${submit('保存消息')}`,op.id))}
@@ -728,9 +753,10 @@ export function renderCommerceUI(background=false){
   if(!ws().customers.some(c=>c.id===businessId))businessId=ws().customers.find(c=>c.id===ws().usingId)?.id||ws().customers[0]?.id||'';
   const no=`<header class="cm-heading"><div><h1>添加业务</h1></div></header><section class="cm-onboarding">${form('business',`${field('name','业务名称','',true)}${field('pitch','你提供什么，主要帮助谁？','',true)}${field('hunt','行业（选填）')}${submit('保存，选择获客方式')}`)}</section>`;
   const updatePanel=(host,html)=>{if(!host)return;if(!background||renderedPanels.get(host)!==html)host.innerHTML=html;renderedPanels.set(host,html);};
-  const {queue,directory,calibration}=businessId?opportunityView(data(),businessId,Date.now(),customer()):{};
+  const currentView=businessId?opportunityView(data(),businessId,Date.now(),customer()):{};
+  const {queue,directory,calibration}=currentView;
   const incoming=directory?hub.pendingReplies(directory.contacts):[];
-  for(const [view,render]of Object.entries({workbench:()=>today(queue,directory,incoming),opportunities:()=>opportunityHome(queue,calibration),'content-home':contentHome,products,prospecting,review:reviewSignal,conversations:()=>conversations(directory,incoming),connections:connectionsView,delivery:deliveryView})){updatePanel(document.getElementById(`cm-${view}`),businessId?render():no);}
+  for(const [view,render]of Object.entries({workbench:()=>today(currentView,incoming),opportunities:()=>opportunityHome(queue,calibration),'content-home':()=>contentHome(calibration),products,prospecting,review:reviewSignal,conversations:()=>conversations(directory,incoming,calibration.guidance),connections:connectionsView,delivery:deliveryView})){updatePanel(document.getElementById(`cm-${view}`),businessId?render():no);}
   mountOpenFindWorkbench(customer(), ws().customers);
   refreshNativeWorkPreview();
   updatePanel(document.getElementById('cm-content-scope'),contentScope());restore();
@@ -1113,6 +1139,11 @@ export function installCommerceUI(context){
         if(!f.isConnected||businessId!==cId||selection!==basis()||original!==fields.text.value)return;
         fields.text.value=result.text;
         fields.text.dispatchEvent(new Event('input',{bubbles:true}));
+        const hint=result.salesPlan?.openingHint,notice=f.querySelector('[data-opening-hint]');
+        if(notice && hint){
+          notice.textContent='同类开场 · '+hint.label+' · 24 小时内'+hint.reason;
+          f.addEventListener('input',()=>{notice.textContent='';},{once:true});
+        }
         fields.text.focus();
       }catch(err){error.textContent=err.message;}
       finally{b.disabled=false;}
@@ -1143,9 +1174,9 @@ export function installCommerceUI(context){
     if(act.startsWith('today-')){
       if(busy)return;
       inbox.change(businessId,act,id,()=>{
-        const {queue,directory}=opportunityView(data(),businessId,Date.now(),customer());
+        const view=opportunityView(data(),businessId,Date.now(),customer());
         const host=document.getElementById('cm-workbench');
-        const html=today(queue,directory,hub.pendingReplies(directory.contacts));
+        const html=today(view,hub.pendingReplies(view.directory.contacts));
         host.innerHTML=html;
         renderedPanels.set(host,html);
         restore();

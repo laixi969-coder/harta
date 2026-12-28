@@ -77,7 +77,7 @@ export function conversationProgress(lead,messages,now){
   return {sent,responses,incoming};
 }
 
-export function followupProgress(lead,scope,policy,now=Date.now()){
+export function followupProgress(lead,scope,policy,now=Date.now(),guidance){
   const messages=(lead.messages||[]).filter(m=>isRealEvidence(m)&&(m.opportunityId||'')===scope.scopeId);
   const {sent,responses,incoming}=conversationProgress(lead,messages,now);
   const facts=milestonesFor(lead,scope,policy,now,{during:value=>time(value)>0&&time(value)<=now,replyTo:id=>responses.has(incoming.get(id))&&incoming.get(id),localMessages:incoming});
@@ -90,7 +90,7 @@ export function followupProgress(lead,scope,policy,now=Date.now()){
     ['私信','评论','其他'].includes(m.channel)).sort((a,b)=>time(b.sentAt)-time(a.sentAt))[0];
   const awaiting=active && latestSend && !messages.some(m=>m.direction==='inbound' && (!time(m.receivedAt)||time(m.receivedAt)>=time(latestSend.sentAt)))?latestSend:null;
   const canVerify=!!(canConfirm && responses.has(message) && !facts?.replied);
-  const moment=outreachMoment(lead,scope,now);
+  const moment=outreachMoment(lead,scope,now,guidance);
   return {sent,awaiting,canVerify,moment,responded:responses.size>0,effective:!!facts?.replied,appointment:!!facts?.appointment,
     won:(scope.opportunity||lead).stage==='已成交',active,confirm:canConfirm?message:null,
     canStart:active && moment.phase==='opening' && !messages.some(m=>m.direction==='inbound'||['draft','copied','sent_manual','sent_platform'].includes(m.status)) &&

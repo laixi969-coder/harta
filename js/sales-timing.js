@@ -74,7 +74,7 @@ export function salesTiming({lead,op,evidence=[],messages=lead.messages||[],at=D
 }
 
 // Project the same state onto the work list, the editor and the write boundary.
-export function outreachMoment(lead,scope,at=Date.now()){
+export function outreachMoment(lead,scope,at=Date.now(),guidance){
   const op=scope.opportunity;
   const evidence=scope.sources.filter(s=>s.key.startsWith('signal:')).map(s=>({text:s.text,publishedAt:s.at}));
   const timing=salesTiming({lead,op,evidence,at});
@@ -86,6 +86,15 @@ export function outreachMoment(lead,scope,at=Date.now()){
   const source=scope.sources.find(s=>s.key.startsWith('message:'))||evidence[0];
   const advice=salesAdvice(source?.text||'',evidence.map(s=>s.text));
   if(!advice || repeatsTouch(advice.extra,last.text))return {phase:'hold',reason:'没有新的补充信息，等待客户回复'};
+  // A historical preference can defer a reminder. It must never block
+  // recording an actual send, advance a deadline or override a promise.
+  const target=op||lead;
+  const hint=!target.nextAt && !target.nextStep && guidance?.(lead.id,scope.scopeId,last);
+  if(hint){
+    const days=hint.choice==='late'?2:1;
+    if(at<Date.parse(last.sentAt)+(days+1)*day)return {...timing,advice,
+      suggestedAt:latestSendTime(last)+days*day,suggestion:'建议首发后 '+hint.label+' 补充一次 · '+hint.reason};
+  }
   return {...timing,advice};
 }
 
