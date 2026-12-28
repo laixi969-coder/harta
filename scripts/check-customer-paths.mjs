@@ -135,6 +135,11 @@ try {
  assert.match(await nextStep.inputValue(),/已约时间/);
  await nextStep.fill('');
  const activeReply=await open('hub-reply',crm);
+ const suggested=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/suggestion'));
+ await activeReply.locator('[data-cm=sales-fill]').click();
+ const activeDraft=await suggested;
+ assert.ok(activeDraft.ok(),await activeDraft.text());
+ assert.match((await activeDraft.json()).text,/安装|尺寸|量尺|时段/);
  await activeReply.locator('[name=text]').fill('样例：已登记周六量尺意向。');
  await activeReply.locator('[name=note]').fill('隔离测试，无对外发送');
  await activeReply.locator('[name=confirmed]').check();
@@ -350,22 +355,49 @@ try {
  // A merchant has already sent a message outside Harta. No second draft,
  // duplicate contact or account selection is needed to record the response.
  const start=Date.now(),instant=ms=>new Date(start+ms).toISOString();
- const local=ms=>new Date(start+ms+8*3600000).toISOString().slice(0,19);
+ const local=ms=>new Date(start+ms+8*3600000).toISOString().slice(0,19).replace(/:00$/,'');
  await post('acquisition/import',{customerId:'c1',source:'隔离流程',rows:[{platform:'小红书',recordId:'flow',
-   authorId:'flow-user',authorName:'流程测试',publishedAt:instant(-600000),text:'杭州想找厨房改造的师傅，怎么预约？',url:'https://www.xiaohongshu.com/explore/progress'}]});
+   authorId:'flow-user',authorName:'流程测试',publishedAt:instant(-2*86400000),text:'杭州想找厨房改造的师傅，怎么预约？',url:'https://www.xiaohongshu.com/explore/progress'}]});
  await page.reload();await page.locator('#cm-workbench h1').waitFor();await nav('prospecting');
  await q.locator('[data-cm=hub-tab][data-id=ready]').click();
  const verifyFlow=await open('hub-verify',q.locator('[data-candidate]').filter({hasText:'流程测试'}));
  await verifyFlow.locator('[name=action]').selectOption('confirm');
  await send(verifyFlow,'acquisition/review');
  const person=crm.locator('.hub-person');
+ const fillAdvice=async(f,expected)=>{
+   const request=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/suggestion'));
+   await f.locator('[data-cm=sales-fill]').click();
+   const r=await request;
+   assert.equal(r.request().postDataJSON().templateOnly,true);
+   assert.ok(r.ok(),await r.text());
+   const suggestion=await r.json();
+   assert.match(suggestion.text,expected);
+   assert.equal(suggestion.method,'template');
+   await page.waitForFunction(text=>[...document.querySelectorAll('textarea')].some(el=>el.value===text),suggestion.text);
+   assert.equal(await f.locator('[name=text]').inputValue(),suggestion.text);
+ };
  await person.getByRole('heading',{name:'流程测试'}).waitFor();
  const firstTouch=await open('first-touch',person);
  await firstTouch.locator('[name=accountId]').selectOption('xhs');
+ await firstTouch.locator('[name=channel]').selectOption('私信');
+ await fillAdvice(firstTouch,/上门|局部|服务范围/);
+ await firstTouch.locator('[name=confirmed]').check();
  await firstTouch.locator('[name=text]').fill('厨房改造需要先上门量尺，请问什么时候方便？');
- await firstTouch.locator('[name=sentAt]').fill(local(-120000));
+ assert.equal(await firstTouch.locator('[name=confirmed]').isChecked(),false);
+ await firstTouch.locator('[name=sentAt]').fill(local(-36*3600000));
  await firstTouch.locator('[name=confirmed]').check();
  await send(firstTouch,'acquisition/lead');
+ const revisit=await open('follow-up',person);
+ await fillAdvice(revisit,/检测|另算/);
+ const checkedTouch=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/lead'));
+ await revisit.locator('[data-cm=touch-copy]').click();
+ assert.equal((await checkedTouch).status(),200);
+ assert.equal((await read()).find(l=>l.authorId==='flow-user').messages.length,1);
+ await revisit.locator('[name=sentAt]').fill(local(-120000));
+ await revisit.locator('[name=confirmed]').check();
+ await send(revisit,'acquisition/lead');
+ assert.equal(await person.locator('[data-cm-form=follow-up]').count(),0);
+ await person.getByText(/已联系并跟进一次/).waitFor();
  const answer=await open('record-response',person);
  await answer.locator('[name=text]').fill('需要厨房改造，确认明天下午两点上门量尺。');
  await answer.locator('[name=receivedAt]').fill(local(-60000));
@@ -390,7 +422,7 @@ try {
  await send(booking,'acquisition/commerce');
  await progress.filter({hasText:/已确认预约/}).waitFor();
  const buyer=async()=>(await read()).find(l=>l.authorId==='flow-user');
- assert.equal((await buyer()).messages.length,2);
+ assert.equal((await buyer()).messages.length,3);
  await stale.locator('[type=submit]').click();
  await stale.locator('.cm-error').filter({hasText:'跟进安排或会话已变化'}).waitFor();
  await second.close();
@@ -404,7 +436,23 @@ try {
  await send(close,'acquisition/lead');
  await progress.filter({hasText:/已成交/}).waitFor();
  assert.equal((await buyer()).stage,'已成交');
- console.log('通过：原话核实、首次触达、原会话回复、有效需求、预约提醒与确认成交。');
+ console.log('通过：原话核实、首次触达、二次跟进、原会话回复、有效需求、预约提醒与确认成交。');
+ const reentry={customerId:'c1',platform:'小红书',authorId:'returning',authorName:'再次咨询',accountId:'xhs',channel:'私信',evidence:'隔离回放'};
+ const first=await post('acquisition/inquiry',{...reentry,text:'暂时不买了',receivedAt:instant(-600000)});
+ const returning=first.workspace.acquisition.leads.find(l=>l.authorId===reentry.authorId);
+ await post('acquisition/lead',{action:'update',leadId:returning.id,stage:'暂不跟进',note:'客户决定暂缓'});
+ await post('acquisition/inquiry',{...reentry,leadId:returning.id,text:'现在可以预约量房吗？',receivedAt:new Date().toISOString()});
+ await page.reload();await page.locator('#cm-workbench h1').waitFor();await nav('conversations');
+ await crm.locator('aside [data-cm=open-contact]').filter({hasText:reentry.authorName}).click();
+ await person.locator('[data-cm=progress-renew]').click();
+ assert.equal(await close.locator('[name=stage]').inputValue(),'沟通中');
+ const returningLead=async()=>(await read()).find(l=>l.id===returning.id);
+ assert.equal((await returningLead()).stage,'暂不跟进');
+ await close.locator('[name=note]').fill('经核实，客户再次主动询问量房预约');
+ await send(close,'acquisition/lead');
+ assert.equal((await returningLead()).stage,'沟通中');
+ assert.equal((await returningLead()).messages.length,2);
+ console.log('通过：暂缓后有新需求才提示恢复，人工核实后再更改阶段。');
  assert.deepEqual(errors,[]);console.log('通过：成交归因、成本、移动端、企微和广告授权回传、停用、同人去重与跨渠道禁联。');
 }finally{
  await browser?.close();

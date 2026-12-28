@@ -1,3 +1,4 @@
+import { outreachMoment, renewedInquiry } from './sales-timing.js';
 import { reachableAt } from './contact-boundaries.js';
 import { opportunities as opportunityQueue } from './opportunity-queue.js';
 import { gradeDistribution, qualificationDirectory, effectiveContactDirectory, contactIdentity } from './lead-qualification.js';
@@ -61,9 +62,11 @@ export function businessActions(acquisition = {}, customerId, now=Date.now(),pen
    const id=scope?.scopeId||lead.id;
    if(replies.has(id))continue;
    replies.add(id);
+   const current=scope||(!scopes[0].opportunity&&scopes[0]);
+   const renewed=current && renewedInquiry(lead,current,now)?.id===incoming.id;
    const service=scope?.code==='service'||(!scope&&scopes.length===1&&scopes[0].code==='service');
    list.push({id,action:scope?'open-need':'open-contact-history',title:title+(scope?' · '+scope.opportunity.title:''),
-    note:service?'售后与人工服务':(incoming.text||'').slice(0,70),messageId:incoming.id,label:'待回复',rank:0,time:messageTime(incoming),grade:scope?.code||(!scopes[0].opportunity?scopes[0].code:'pending')});
+    note:service?'售后与人工服务':(renewed?'客户重新咨询 · ':'')+(incoming.text||'').slice(0,70),messageId:incoming.id,label:'待回复',rank:0,time:messageTime(incoming),grade:scope?.code||(!scopes[0].opportunity?scopes[0].code:'pending')});
   }
   if(!messages.some(m=>m.direction==='inbound')&&lead.needsReply){
    replies.add(lead.id);
@@ -77,12 +80,16 @@ export function businessActions(acquisition = {}, customerId, now=Date.now(),pen
    const op=scope.opportunity,item=op||lead,grade=scope.code;
    if(replies.has(item.id)||!['A','B','C','pending','unfit'].includes(grade))continue;
    const base={id:item.id,action:op?'open-need':'open-contact',title:op?op.title:title,grade};
+   const moment=outreachMoment(lead,scope,now);
    if(scope.review)list.push({...base,note:scope.next,label:'分级待复核',rank:due(item.nextAt)?1:2,time:Date.parse(item.nextAt)||0});
    else if(grade==='unfit')continue;
    else if(due(item.nextAt))list.push({...base,note:item.nextStep||'已到跟进时间',label:op?'购买需求跟进到期':'联系人跟进到期',rank:1,time:Date.parse(item.nextAt)});
    else if(grade==='A'&&!item.nextAt){
      const verify=!reachableAt(lead,now);
      list.push({...base,...(verify?{action:'open-contact',id:lead.id}:{}),note:verify?'先核实可用联系方式':item.nextStep||scope.next,label:verify?'待核实联系方式':'A 级待排期',rank:1,time:0});
+   }
+   else if(moment.phase==='followup'&&!item.nextAt&&!unanswered.length){
+     list.push({...base,note:moment.advice.step,label:'可补充一次',rank:2,time:moment.dueAt});
    }
    else if(grade==='pending' && !scope.assessment && scope.sources.length && !item.nextAt)list.push({...base,note:'核对客户原话，评定本次需求',label:'线索待评定',rank:2,time:0});
    else if(op && !item.nextAt && ['pending','B'].includes(grade) && !(lead.messages||[]).some(m=>m.opportunityId===op.id&&(sent(m)||m.direction==='inbound')))list.push({...base,note:op.nextStep||'根据原话准备联系草稿',label:'待开场',rank:2,time:0});

@@ -1,3 +1,4 @@
+import {renewedInquiry} from './sales-timing.js';
 import { beforePublication, reviewContextText } from './outcome-context.js';
 import {businessScopeFor,inferBusinessScope,demandScopeMatcher} from './demand-scope.js';
 import {todayInbox} from './today-inbox.js';
@@ -95,7 +96,7 @@ function restore(){
     if(!d)return;
     // A different conversation on this customer can advance the revision.
     // Restore only the operator's edits, never stale message IDs or approval.
-    if(['first-touch','record-response','confirm-progress'].includes(f.dataset.cmForm)){
+    if(['first-touch','follow-up','record-response','confirm-progress'].includes(f.dataset.cmForm)){
       for(const el of f.elements)if(el.name && el.type!=='hidden' && el.type!=='checkbox' && Object.hasOwn(d.values,el.name))el.value=d.values[el.name];
       return;
     }
@@ -584,21 +585,41 @@ function progressPanel(lead,scope,policy,accounts){
   const target=scope.opportunity||lead;
   const stages=[p.sent&&'已触达',p.effective?'有效回复':p.responded&&'收到回复',p.appointment&&'已确认预约',p.won&&'已成交'].filter(Boolean);
   const status=stages.length?`<p class="meta" aria-label="跟进进度">${stages.join(' · ')}</p>`:'';
-  if(!p.active)return status;
+  if(!p.active){
+    const renewed=renewedInquiry(lead,scope);
+    return status+(renewed?button('progress-renew','核实新需求并恢复跟进',target.id):'');
+  }
   const key=lead.id+'-'+scope.scopeId;
   const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${esc(value)}">`;
   const basis=hidden('opportunityId',scope.scopeId)+hidden('opportunityRevision',scope.opportunity?.revision||0)+hidden('evidenceVersion',scope.evidenceVersion);
   const draftKey=[scope.scopeId,scope.evidenceVersion,scope.opportunity?.revision,lead.operationRevision,scope.assessment?.revision,policy.revision].join('-');
   const clock=(name,label)=>field(name,label,'',true,'datetime-local')+button('progress-now','填入当前时间',name);
   let actions='';
+  const touchFields=(repeat=false)=>
+    button('sales-fill',repeat?'填入跟进建议':'填入开场建议')+
+    area('text','草稿或已发送原文','',true)+button('touch-copy','复制草稿')+clock('sentAt','实际发送时间')+
+    '<label class="cm-check"><input type="checkbox" name="confirmed" required>已由本人发送，账号与内容无误</label>'+
+    submit(repeat?'登记已跟进':'登记首次触达');
   if(p.canStart){
     const senders=accounts.filter(a=>isRealEvidence(a)&&!['inbox','intake'].includes(a.mode));
     const send=senders.length?form('first-touch',basis+hidden('revision',lead.operationRevision||0)+
-      select('accountId','发送账号',[...(senders.length>1?[['','请选择发送账号']]:[]),...senders.map(a=>[a.id,a.name])])+select('channel','发送渠道',['私信','评论','其他'],lead.route==='可公开回复'?'评论':'私信')+
-      area('text','已发送的原文','',true)+clock('sentAt','实际发送时间')+
-      '<label class="cm-check"><input type="checkbox" name="confirmed" required>已由本人发送，账号与内容无误</label>'+submit('登记首次触达'),lead.id,'',draftKey)
+      select('accountId','发送账号',[...(senders.length>1?[['','请选择发送账号']]:[]),...senders.map(a=>[a.id,a.name])])+select('channel','发送渠道',['私信','评论','其他'],lead.route==='私信可用'?'私信':'评论')+
+      touchFields(),lead.id,'',draftKey)
       :form('review-account',hidden('platform',lead.platform)+field('name',lead.platform+'账号名称','',true,'text',200)+submit('保存账号'),lead.id);
     actions+=panel('first-'+key,senders.length?'登记首次触达':'添加发送账号',send);
+  }
+  const moment=p.moment;
+  if(moment.phase==='followup'){
+    const prior=moment.last;
+    const sender=accounts.find(a=>a.id===prior.accountId && isRealEvidence(a));
+    if(sender)actions+=panel('revisit-'+key,'补充一次跟进',form('follow-up',basis+hidden('revision',lead.operationRevision||0)+
+      hidden('priorId',prior.id)+hidden('accountId',sender.id)+hidden('channel',prior.channel)+
+      '<p class="meta">'+esc(sender.name)+' · '+esc(prior.channel)+' · '+esc(stamp(prior.sentAt))+'</p>'+
+      '<blockquote>'+esc(prior.text.slice(0,160))+'</blockquote>'+touchFields(true),lead.id,'',draftKey+prior.id));
+  }else if(moment.phase==='wait'){
+    actions+='<p class="meta">'+esc(moment.reason)+' · '+esc(stamp(moment.dueAt))+'</p>';
+  }else if(moment.phase==='hold' && p.sent && !p.appointment){
+    actions+='<p class="meta">'+esc(moment.reason)+'</p>';
   }
   const prior=p.awaiting;
   if(prior){
@@ -854,6 +875,11 @@ export function installCommerceUI(context){
       Home:row.parentElement.firstElementChild,End:row.parentElement.lastElementChild}[event.key];
     target?.click();
   });
+  document.body.addEventListener('input',e=>{
+    const f=e.target.form;
+    if(['first-touch','follow-up','hub-reply'].includes(f?.dataset.cmForm)&&['accountId','channel','text'].includes(e.target.name))
+      f.elements.confirmed.checked=false;
+  });
   document.body.addEventListener('submit',async e=>{
     const f=e.target.closest('[data-cm-form]');if(!f)return;e.preventDefault();if(f.dataset.busy)return;
     if(f.dataset.cmForm==='creation-start'){f.querySelector('[data-cm=content-platform]').click();return;}
@@ -1036,9 +1062,9 @@ export function installCommerceUI(context){
         await api('commerce',{...payload,action,packId:pack.id,scopeHash:pack.productReview.currentHash,contentHash:pack.productReview.contentHash});
       }else if(action==='outreach')await api('outreach',{...payload,opportunityId:f.dataset.id});
       else if(action==='inquiry')await api('inquiry',{...payload,opportunityId:f.dataset.id,leadId:l.id,platform:l.platform,authorId:l.authorId,authorName:l.authorName});
-      else if(action==='first-touch'){
+      else if(action==='first-touch'||action==='follow-up'){
         await api('lead',{...payload,action,leadId:f.dataset.id,revision:Number(value.revision),opportunityRevision:Number(value.opportunityRevision)});
-        notification='首次触达已登记';
+        notification=action==='first-touch'?'首次触达已登记':'已登记跟进，等待客户回复';
       }
       else if(action==='record-response')await api('inquiry',{...payload,leadId:f.dataset.id});
       else if(action==='manual-draft')await api('lead',{...payload,action:'draft',opportunityId:f.dataset.id,leadId:l.id});
@@ -1069,18 +1095,47 @@ export function installCommerceUI(context){
   });
   document.body.addEventListener('click',async e=>{
     const b=e.target.closest('[data-cm]');if(!b||b.disabled)return;stash();const act=b.dataset.cm,id=b.dataset.id;
-    if(act==='today-copy'){
+    if(act==='sales-fill'){
+      const f=b.form,fields=f.elements,error=f.querySelector('.cm-error');
+      const leadId=f.dataset.id,cId=businessId;
+      const phase={'first-touch':'opening','follow-up':'followup','hub-reply':'reply'}[f.dataset.cmForm];
+      const messageId=fields.messageId?.value;
+      const original=fields.text.value;
+      if(original.trim()&&!window.confirm('用建议替换当前草稿？'))return;
+      const basis=()=>[fields.channel?.value,fields.accountId?.value,fields.opportunityId?.value].join('/');
+      const selection=basis();
+      const incoming=rows('leads').find(l=>l.id===leadId)?.messages?.find(m=>m.id===messageId);
+      b.disabled=true;error.textContent='';
+      try{
+        const result=await api('suggestion',{templateOnly:true,customerId:cId,phase,leadId,messageId,
+          accountId:incoming?.accountId||fields.accountId?.value,channel:incoming?.channel||fields.channel?.value,
+          opportunityId:incoming?.opportunityId||fields.opportunityId?.value});
+        if(!f.isConnected||businessId!==cId||selection!==basis()||original!==fields.text.value)return;
+        fields.text.value=result.text;
+        fields.text.dispatchEvent(new Event('input',{bubbles:true}));
+        fields.text.focus();
+      }catch(err){error.textContent=err.message;}
+      finally{b.disabled=false;}
+      return;
+    }
+    if(act==='today-copy'||act==='touch-copy'){
       const f=b.form,text=f.elements.text.value.trim(),error=f.querySelector('.cm-error');
       if(!text){f.elements.text.focus();error.textContent='请先写下回复内容';return;}
-      const payload={action:'check-reply',customerId:businessId,leadId:f.dataset.id,messageId:f.elements.messageId.value,
-        revision:Number(f.elements.revision.value),text};
+      const touch=act==='touch-copy';
+      const snapshot=()=>JSON.stringify([...new FormData(f)]);
+      const before=snapshot();
+      const payload={customerId:businessId,leadId:f.dataset.id,revision:Number(f.elements.revision.value),text,
+        ...(touch?{action:'check-touch',channel:f.elements.channel.value,accountId:f.elements.accountId.value,
+          opportunityId:f.elements.opportunityId.value,opportunityRevision:Number(f.elements.opportunityRevision.value),
+          evidenceVersion:f.elements.evidenceVersion.value,priorId:f.elements.priorId?.value}:
+          {action:'check-reply',messageId:f.elements.messageId.value})};
       b.disabled=true;error.textContent='';
       try{
         await api('lead',payload);
         if(!f.isConnected||!f.getClientRects().length||businessId!==payload.customerId)return;
-        if(text!==f.elements.text.value.trim())throw new Error('草稿已改动，请重新复制');
+        if(before!==snapshot())throw new Error('草稿已改动，请重新复制');
         await navigator.clipboard.writeText(text);
-        ctx.toast('已复制，发送后请登记回复');
+        ctx.toast('已复制，发送后请登记');
       }catch(err){error.textContent=err.name==='NotAllowedError'?'无法访问剪贴板，请手动复制':err.message;}
       finally{b.disabled=false;}
       return;
@@ -1242,14 +1297,14 @@ export function installCommerceUI(context){
     if(act==='progress-now'){
       b.closest('form').elements[id].value=followupLocalTime(new Date(),true);return;
     }
-    if(act==='schedule-qualified'||act==='progress-sale'){
+    if(['schedule-qualified','progress-sale','progress-renew'].includes(act)){
       const kind=rows('opportunities').some(o=>o.id===id)?'opportunity':'contact-followup';
       const editor=[...document.querySelectorAll('#cm-conversations [data-cm-form]')].find(f=>f.dataset.cmForm===kind && f.dataset.id===id);
       const details=editor?.closest('details');
       if(details){
         details.open=true;openDetails.add(details.dataset.cmDetail);
-        if(act==='progress-sale'){
-          editor.elements.stage.value='已成交';
+        if(act==='progress-sale'||act==='progress-renew'){
+          editor.elements.stage.value=act==='progress-sale'?'已成交':kind==='opportunity'?'了解需求':'沟通中';
           editor.elements.note.focus();editor.scrollIntoView({block:'center'});return;
         }
         const step=editor.elements.nextStep;

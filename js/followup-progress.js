@@ -1,3 +1,4 @@
+import { outreachMoment } from './sales-timing.js';
 import { currentStageEvent, latestSendTime, messageTime, threadKey } from './conversation-state.js';
 import { conversationHold, refusal } from './contact-boundaries.js';
 import { isRealEvidence } from './evidence-kind.js';
@@ -89,8 +90,9 @@ export function followupProgress(lead,scope,policy,now=Date.now()){
     ['私信','评论','其他'].includes(m.channel)).sort((a,b)=>time(b.sentAt)-time(a.sentAt))[0];
   const awaiting=active && latestSend && !messages.some(m=>m.direction==='inbound' && (!time(m.receivedAt)||time(m.receivedAt)>=time(latestSend.sentAt)))?latestSend:null;
   const canVerify=!!(canConfirm && responses.has(message) && !facts?.replied);
-  return {sent,awaiting,canVerify,responded:responses.size>0,effective:!!facts?.replied,appointment:!!facts?.appointment,
+  const moment=outreachMoment(lead,scope,now);
+  return {sent,awaiting,canVerify,moment,responded:responses.size>0,effective:!!facts?.replied,appointment:!!facts?.appointment,
     won:(scope.opportunity||lead).stage==='已成交',active,confirm:canConfirm?message:null,
-    canStart:active && !messages.some(m=>m.direction==='inbound'||['draft','copied','sent_manual','sent_platform'].includes(m.status)) &&
+    canStart:active && moment.phase==='opening' && !messages.some(m=>m.direction==='inbound'||['draft','copied','sent_manual','sent_platform'].includes(m.status)) &&
       scope.sources.some(s=>s.key.startsWith('signal:'))};
 }

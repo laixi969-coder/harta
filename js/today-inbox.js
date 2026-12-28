@@ -20,7 +20,7 @@ export function todayInbox({esc,button,form,field,submit,stamp,hub,anonymousTopi
       <input type="hidden" name="revision" value="${Number(lead.operationRevision||0)}">
       <label>回复草稿<textarea name="text" rows="3" maxlength="3000" required placeholder="写下准备回复的内容"></textarea></label>
       <div class="today-controls">
-        ${button('today-copy','复制草稿','',true)}
+        ${button('sales-fill','填入回复建议')}${button('today-copy','复制草稿','',true)}
         <span>需本人发送</span>
       </div>
       <details data-cm-detail="${esc(lead.customerId+':today-reply:'+key)}">

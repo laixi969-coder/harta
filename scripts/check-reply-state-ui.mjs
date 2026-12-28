@@ -130,6 +130,14 @@ try {
  const first=queue.getByRole('button',{name:/能做改造吗/});
  const second=queue.getByRole('button',{name:/下周能量尺吗/});
  await second.click();
+ const suggestion=page.waitForResponse(r=>r.url().endsWith('/api/acquisition/suggestion'));
+ await queue.getByRole('button',{name:'填入回复建议'}).click();
+ const response=await suggestion;
+ assert.ok(response.ok(),await response.text());
+ const advice=await response.json();
+ assert.equal(advice.salesPlan.understanding.currentQuestion,'下周能量尺吗？');
+ assert.equal(advice.salesPlan.understanding.statements.length,1);
+ await page.waitForFunction(value=>document.querySelector('.today-inbox textarea[name=text]')?.value===value,advice.text);
  await draft.fill('下周可以量尺。');
  await queue.getByText('登记已回复',{exact:true}).click();
  const approval=queue.locator('[data-cm-form=hub-reply] [name=confirmed]');

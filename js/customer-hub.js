@@ -1,3 +1,5 @@
+import { salesAdvice } from './sales-advice.js';
+import { acknowledgement, requestHold, deferredRequest, waitForCustomer } from './sales-timing.js';
 import { acquisitionReport,rejectedReasons } from './acquisition-report.js';
 import { isRealEvidence } from './evidence-kind.js';
 import { contactIdentity, conversationHold, routes, reachableAt } from './contact-boundaries.js';
@@ -36,6 +38,14 @@ export function followupGuide(lead,scope,policy,question,matchScope){
   const language=demandLanguage(quote);
   if(language.resolved)return {step:'先确认原问题是否已经解决，暂停推进。'};
   if(question?.intake?.preferred)return {step:'核对客户希望的时段是否可用，双方确认后再登记预约。',target};
+  if(acknowledgement(quote))return {step:'简短致意即可，等客户有新问题再继续。'};
+  if(requestHold(quote))return {step:requestHold(quote)};
+  if(deferredRequest(quote))return {step:'核对客户指定的回访时间，按约联系。',target:scope?'schedule':''};
+  if(waitForCustomer(quote)||/先看看|考虑一下|考虑考虑/.test(quote))return {step:'尊重客户节奏，等对方主动回复或按双方约定时间再联系。'};
+  if(/太贵|预算不够|超出预算|预算最多|预算上限/.test(quote))
+    return {step:'把必要费用和可选项分开，按已知预算核对，不承诺未确认的折扣。'};
+  const advice=salesAdvice(quote);
+  if(advice&&!language.inquiry&&!language.priceOnly)return {step:advice.step,target};
   if(language.inquiry)return {step:language.inquiry.step,target};
   if(language.priceOnly || /多少钱|报价|收费|价格/.test(quote))
     return {step:'先说明已核实的计价方式和包含项，缺少影响报价的规格时再询问。',target};
@@ -147,7 +157,7 @@ export function customerHub(ui){
       if(!pending.has(m.id) && !previous)return '';
       const hidden=`<input type="hidden" name="messageId" value="${esc(m.id)}">`;
       const body=previous?`<input type="hidden" name="correctReplyId" value="${esc(previous.id)}"><p>原登记时间 ${esc(stamp(previous.sentAt))} 早于来信。核对已发消息后只更正时间。</p><blockquote>${esc(previous.text)}</blockquote>`:
-        area('text','已发送内容','',true);
+        button('sales-fill','填入回复建议')+area('text','草稿或已发送内容','',true)+button('today-copy','复制草稿');
       const fields=rev+hidden+body+'<label>实际回复时间<input type="datetime-local" name="sentAt" required step="1"></label>'+
         field('note',previous?'更正依据':'回复依据','',true,'text',500)+
         '<label class="cm-check"><input name="confirmed" type="checkbox" required>已由本人发送</label>'+submit(previous?'保存更正':'登记回复');
