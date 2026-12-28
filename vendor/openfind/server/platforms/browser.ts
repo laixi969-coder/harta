@@ -67,8 +67,9 @@ const sessions = new Map<Platform, Session>();
 const opening = new Map<Platform, Promise<Session>>();
 const runs = new Map<string, ReadRun>();
 export function connection(platform: Platform): PlatformConnection {
+  const session = sessions.get(platform);
   return (
-    sessions.get(platform)?.state || {
+    (session && !session.page.isClosed() && session.state) || {
       platform,
       status: 'disconnected',
       message: '请打开平台浏览器并登录',
@@ -190,7 +191,7 @@ export async function openLogin(platform: Platform): Promise<Session> {
         message: '平台浏览器已关闭，请重新打开',
         checkedAt: new Date().toISOString(),
       };
-      sessions.delete(platform);
+      if (sessions.get(platform) === s) sessions.delete(platform);
     });
     try {
       await page.goto(homes[platform], { waitUntil: 'domcontentloaded', timeout: 45_000 });
@@ -251,7 +252,7 @@ export async function checkLogin(platform: Platform) {
         ((a.textContent || '').trim() === '我' || a.getAttribute('aria-label') === '我'));
       return {
         id: mine?.pathname.split('/')[2] || '',
-        name: '抖音账号',
+        name: '', // Preserve the verified self-profile name for this same account.
         guest: undefined,
       };
     }, platform);

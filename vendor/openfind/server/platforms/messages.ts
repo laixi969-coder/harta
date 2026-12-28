@@ -2,7 +2,7 @@ import { readDouyinTranscript, readDouyinThreads } from './douyin-message-dom.ts
 import { xhsMessageDirection, douyinPeer } from './message-identity.ts';
 import { z } from 'zod';
 import type { Page } from 'playwright-core';
-import { requireSession, openLogin, checkLogin } from './browser.ts';
+import { requireSession, openLogin, checkLogin, connection } from './browser.ts';
 import type { Platform } from '../../shared/types.ts';
 import type { InboxMessage, NativeInbox } from '../../shared/messages.ts';
 import { transcriptHash } from '../message-hash.ts';
@@ -90,10 +90,11 @@ async function readMessages(
     };
   });
 }
-export async function messaging(input: unknown): Promise<NativeInbox> {
+export async function messaging(input: unknown, signal?: AbortSignal): Promise<NativeInbox> {
+  signal?.throwIfAborted();
   const args = operationSchema.parse(input);
   if (args.operation === 'send') throw new Error('平台发送已取消，请复制草稿后手动发送。');
-  if (args.platform === 'douyin') return dyMessaging(args);
+  if (args.platform === 'douyin') return dyMessaging(args, signal);
   const { session, page } = await inboxPage(args.platform);
   const accountId = session.state.accountId!;
   if (args.accountId && args.accountId !== accountId)
@@ -167,7 +168,12 @@ export async function loginPreview(platform: Platform) {
   const refresh = page.getByText('点击刷新', { exact: true });
   if (await refresh.isVisible().catch(() => false)) await refresh.click();
   await page.waitForTimeout(350);
-  return page.screenshot({ type: 'png' });
+  const png = await page.screenshot({ type: 'png' });
+  // The user may have finished login while we captured the QR page.
+  await assertInboxPage(page, platform);
+  const after = await checkLogin(platform);
+  if (after.status !== 'awaiting_login') throw new Error(after.message);
+  return png;
 }
 // Only rendered official message/conversation identity fields are read. No SDK
 // requests, authentication state, tickets or private message APIs are invoked.
@@ -182,7 +188,7 @@ async function dyList(page: Page, accountId: string): Promise<NativeInbox['threa
     await page.getByText('消息', { exact: true }).first().click();
   return readDouyinThreads(page, accountId);
 }
-async function dyRead(page: Page, accountId: string, nativeId: string, peerId?: string): Promise<InboxMessage[]> {
+async function dyRead(page: Page, accountId: string, nativeId: string, verify: () => Promise<void>, peerId?: string, signal?: AbortSignal): Promise<InboxMessage[]> {
   douyinPeer(nativeId, accountId);
   // On narrow layouts the chat layer covers the list. Use the official back control.
   if (
@@ -203,7 +209,27 @@ async function dyRead(page: Page, accountId: string, nativeId: string, peerId?: 
   const index = rows.findIndex((r) => r.nativeId === nativeId);
   if (index < 0) throw new Error('抖音当前已加载列表没有此会话，请先同步列表');
   if (peerId && peerId !== rows[index].peerId) throw new Error('抖音会话用户已变化，请重新核实');
-  await page.locator('[data-e2e="conversation-item"]').nth(index).click();
+  // Rows can reorder when a new message arrives. Pin the actual node and
+  // recheck it before opening, not only after a potentially wrong read.
+  const target = await page.locator('[data-e2e="conversation-item"]').nth(index).elementHandle({timeout: 3000});
+  if (!target) throw new Error('抖音会话已不在当前列表，请重新同步');
+  try {
+    await verify();
+    const matches = await target.evaluate((n, expected) => {
+      const key = Object.keys(n).find(k => k.startsWith('__reactFiber'));
+      let f = key && (n as any)[key];
+      for (let i = 0; f && i < 12; i++, f = f.return) {
+        const c = f.memoizedProps?.conversation;
+        if (c) return c.id === expected.nativeId && c.toParticipantSecUserId === expected.peerId;
+      }
+      return false;
+    }, rows[index]);
+    if (!matches) throw new Error('抖音会话列表已变化，请重新同步');
+    signal?.throwIfAborted();
+    await target.click({timeout: 5000});
+  } finally {
+    await target.dispose();
+  }
   await page
     .locator('[data-stack-layer="chat"] [data-e2e="msg-input"]')
     .waitFor({ timeout: 15000 });
@@ -224,12 +250,16 @@ async function dyRead(page: Page, accountId: string, nativeId: string, peerId?: 
   );
   return readDouyinTranscript(page, accountId, nativeId);
 }
-async function dyMessaging(args: z.infer<typeof operationSchema>): Promise<NativeInbox> {
+async function dyMessaging(args: z.infer<typeof operationSchema>, signal?: AbortSignal): Promise<NativeInbox> {
+  const previous = connection('douyin');
+  if (previous.status !== 'ready' || !args.accountId || previous.accountId !== args.accountId)
+    throw new Error('抖音登录已失效或账号已变化，请重新连接');
   const session = await requireSession('douyin');
   const accountId = session.state.accountId;
   if (!accountId || (args.accountId && args.accountId !== accountId))
     throw new Error('抖音登录账号已变化，请重新同步');
   const page = session.page;
+  signal?.throwIfAborted();
   if (args.refresh) await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
   const verify = async () => {
     await assertInboxPage(page, 'douyin');
@@ -237,6 +267,7 @@ async function dyMessaging(args: z.infer<typeof operationSchema>): Promise<Nativ
     if (current.status !== 'ready' || current.accountId !== accountId || !/^[1-9]\d*$/.test(accountId))
       throw new Error('无法核实当前抖音私信账号，请重新连接');
   };
+  signal?.throwIfAborted();
   const result: NativeInbox = {
     platform: 'douyin',
     accountId,
@@ -244,9 +275,10 @@ async function dyMessaging(args: z.infer<typeof operationSchema>): Promise<Nativ
     threads: await dyList(page, accountId),
   };
   await verify();
+  signal?.throwIfAborted();
   if (args.operation === 'list') return result;
   if (!args.nativeId) throw new Error('请选择具体会话');
-  const messages = await dyRead(page, accountId, args.nativeId, args.peerId);
+  const messages = await dyRead(page, accountId, args.nativeId, verify, args.peerId, signal);
   result.threads = await dyList(page, accountId);
   await verify();
   result.selected = { nativeId: args.nativeId, messages };

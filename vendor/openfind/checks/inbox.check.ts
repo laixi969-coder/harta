@@ -470,9 +470,9 @@ function douyinInbox(accountId: string, count = 1) {
   const serve = (messages = [sent,reply] as InboxMessage[], change?: (r:NativeInbox) => void) => {
     inboxTransport.call = async (input: any) => {
       assert.equal(input.platform, 'douyin');
+      assert.equal(input.accountId, accountId);
       if (input.operation === 'list') return data;
       assert.equal(input.operation, 'read');
-      assert.equal(input.accountId, accountId);
       assert.equal(input.peerId, data.threads.find(t => t.nativeId === input.nativeId)?.peerId);
       reads.push(input.nativeId);
       const result = structuredClone({...data, selected:{nativeId:input.nativeId, messages}});
@@ -481,7 +481,7 @@ function douyinInbox(accountId: string, count = 1) {
     };
   };
   const list = () => all<import('../shared/messages.ts').InboxThread>('inboxThreads').filter(t => t.accountId === accountId);
-  return { data, reads, lead, serve, list, run: () => req('/inbox/douyin/sync', {matchLeads:true}) };
+  return { data, reads, lead, serve, list, run: () => req('/inbox/douyin/sync', {accountId, matchLeads:true}) };
 }
 const sales = (id: string) => get<import('../shared/sales.ts').SalesCase>('salesCases',id);
 
@@ -496,8 +496,8 @@ test('An explicit Douyin batch reads unique live prospects only, preserves recei
   f.lead(5, {assessment:{stage:'restricted'}});
   f.lead(6, {authorId:'MS4w-another-person'});
   f.serve();
-  assert.equal((await req('/inbox/douyin/sync', {})).status, 200);
-  assert.equal((await req('/inbox/douyin/sync', {matchLeads:'true'})).status, 400);
+  assert.deepEqual(await (await req('/inbox/douyin/sync', {accountId:'101'})).json(), {listed:8});
+  assert.equal((await req('/inbox/douyin/sync', {accountId:'101',matchLeads:'true'})).status, 400);
   assert.equal(f.reads.length, 0);
   assert.equal(sales(id), undefined);
   assert.deepEqual(await (await f.run()).json(), {read:1,linked:1,remaining:0});
@@ -516,6 +516,53 @@ test('An explicit Douyin batch reads unique live prospects only, preserves recei
   assert.deepEqual(await (await f.run()).json(), {read:0,linked:0,remaining:0});
   assert.deepEqual(f.reads,[t.nativeId,t.nativeId]);
   assert.equal(f.list().some(r=>r.leadId), false);
+});
+
+test('A list needs the selected account and rejects a switch before saving previews or opening any thread', async () => {
+  const f = douyinInbox('109');
+  const id = f.lead(0);
+  let calls = 0;
+  inboxTransport.call = async (input: any) => {
+    calls++;
+    assert.equal(input.operation, 'list');
+    assert.equal(input.accountId, '110');
+    return f.data;
+  };
+  for (const body of [{}, {matchLeads:true}, {accountId:110}, {accountId:'0'}, {accountId:'110',threadId:'other'}])
+    assert.equal((await req('/inbox/douyin/sync', body)).status, 400);
+  assert.equal(calls, 0);
+  const r = await req('/inbox/douyin/sync', {accountId:'110',matchLeads:true});
+  assert.match((await r.json()).error, /账号或会话已变化/);
+  assert.equal(calls, 1);
+  assert.deepEqual(f.list(), []);
+  assert.equal(sales(id), undefined);
+});
+
+test('Stopping a foreground batch discards the in-flight transcript, skips remaining reads and releases the lock', {timeout:5000}, async () => {
+  const f = douyinInbox('111', 2);
+  const ids = f.data.threads.map((_,i)=>f.lead(i));
+  f.serve();
+  const original = inboxTransport.call, stop = new AbortController();
+  const closed = Promise.withResolvers<void>();
+  inboxTransport.call = async (input: any, signal?: AbortSignal) => {
+    if (input.operation === 'read') {
+      stop.abort();
+      await new Promise(resolve => signal!.addEventListener('abort',resolve,{once:true}));
+      closed.resolve();
+    }
+    return original(input);
+  };
+  await assert.rejects(fetch(base+'/inbox/douyin/sync',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({accountId:'111',matchLeads:true}),signal:stop.signal,
+  }),{name:'AbortError'});
+  await closed.promise;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.reads.length, 1);
+  assert.ok(ids.every(id => !sales(id)));
+  assert.ok(f.list().every(t=>!t.leadId && !t.messages.length));
+  f.serve();
+  assert.deepEqual(await (await f.run()).json(), {read:2,linked:2,remaining:0});
 });
 
 test('A later batch prioritizes unread threads, never polls, and does not use a list timestamp as a message time', async () => {

@@ -16,8 +16,9 @@ export async function hartaHandoff(noteId: string, commentId = '', intent = 'rev
   else location.assign('/?' + new URLSearchParams({ openfindCustomer: context.customerId, openfindWork: context.workId, openfindSignal: context.signalId, openfindIntent: context.intent }));
 }
 
-export async function api<T = unknown>(path: string, body?: unknown, method?: string): Promise<T> {
+export async function api<T = unknown>(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<T> {
   const r = await fetch(apiUrl(path), {
+    signal,
     method: method || (body !== undefined ? 'POST' : 'GET'),
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
     body: body !== undefined ? JSON.stringify(body) : undefined,

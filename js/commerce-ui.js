@@ -1,3 +1,4 @@
+import {openCustomerSync} from './customer-sync.js';
 import {activeReceipts,receiptColumns,receiptLabels} from './channel-receipts.js';
 import {renewedInquiry} from './sales-timing.js';
 import { beforePublication, reviewContextText } from './outcome-context.js';
@@ -177,7 +178,7 @@ function outcomePanel({groups,total,unclassified,observing,pending,excluded,prom
     ${summary}
     ${pending?`<p class="meta">观察中已有 ${observing.replies} 人有效回复 · ${observing.appointments} 人预约 · ${observing.won} 人成交，暂不计入转化率。</p>`:''}
     ${review}${rows}
-    ${button('hub-connect-results','接入跟进回执')}
+    <div class="acts">${button('customer-sync','连接跟进渠道')}${button('hub-connect-results','接入跟进回执')}</div>
     ${unclassified.attempts?`<p class="meta">仅计入总览 · ${unclassified.attempts} 人在发送后核实原话或需求类别不明，不影响建议。</p>`:''}
     ${!total.attempts&&!pending?'<p>登记实际发送并核对客户回复后，在这里比较首周结果。</p>'+button('go-conversations','客户跟进'):''}
     <details class="cm-support"><summary>统计和排序依据</summary>
@@ -612,9 +613,11 @@ function receiptPanel(lead,scope,accounts){
     const r=item.receipt;
     if(r){
       const detail=[r.reference,r.scheduledAt?'预约 '+stamp(r.scheduledAt):'',r.amountFen?'实付 ¥'+(r.amountFen/100).toFixed(2):'',item.text];
-      const source=rows('intakes').find(x=>x.id===r.entryId);
+      const source=[...rows('intakes'),...rows('channelSources')].find(x=>x.id===r.entryId);
       trail.push({at:r.occurredAt,title:r.channel+' · '+receiptLabels[r.type],detail,
-        basis:[source?.title,r.method==='csv'?'CSV 导入':'授权系统回传','接待账号 '+r.accountId,'会话 '+r.threadId,'事件 '+r.eventId,'接收于 '+stamp(r.recordedAt)]});
+        basis:[source?.title,({'wecom-kf':'微信客服直连','xhs-service':'小程序客服推送',csv:'CSV 导入'})[r.method]||'授权系统回传','接待账号 '+r.accountId,r.operatorId&&'接待员工 '+r.operatorId,'会话 '+r.threadId,'事件 '+r.eventId,'接收于 '+stamp(r.recordedAt)]});
+    }else if(item.type==='platform-recall'){
+      trail.push({at:item.at,title:'微信客服 · 撤回已同步',detail:[item.note],basis:[item.sourceTitle,'消息时间 '+stamp(item.originalAt)]});
     }else if(item.source==='openfind_inbox'){
       const account=accounts.find(a=>a.id===item.accountId);
       trail.push({at:item.receivedAt||item.sentAt,title:lead.platform+' · '+(item.direction==='inbound'?'客户来信':'已发送'),
@@ -731,7 +734,7 @@ function conversations({contacts,policy},incoming,guidance){
   const toolbar=`<div class="acts hub-actions">
     ${contacts.size?button('hub-directory','联系人 · '+contacts.size):button('go-prospecting','去找需求')}
     ${button('new-inquiry','登记收到的咨询','',!contacts.size)}
-    <button type="button" class="btn ghost" data-acq-page="inbox">同步平台私信</button>
+    ${button('customer-sync','连接跟进渠道')}
     ${button('hub-connect-results','接入跟进回执')}
   </div>`;
   return heading('客户','')+toolbar+contactPanel()+`<div class="cm-conversations">
@@ -1155,6 +1158,10 @@ export function installCommerceUI(context){
   });
   document.body.addEventListener('click',async e=>{
     const b=e.target.closest('[data-cm]');if(!b||b.disabled)return;stash();const act=b.dataset.cm,id=b.dataset.id;
+    if(act==='customer-sync'){
+      openCustomerSync({business:customer(),current:()=>businessId,esc,stamp,refresh,douyin:()=>openAcquisitionPage('inbox',{platform:'douyin'})});
+      return;
+    }
     if(act==='sales-fill'){
       const f=b.form,fields=f.elements,error=f.querySelector('.cm-error');
       const leadId=f.dataset.id,cId=businessId;

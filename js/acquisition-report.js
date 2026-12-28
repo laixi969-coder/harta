@@ -102,7 +102,7 @@ export function acquisitionReport(a,id,days=7,now=Date.now()){
   const since=now-days*day, inWindow=t=>t>0 && t>=since && t<=now;
   const rows=k=>(a[k]||[]).filter(r=>r.customerId===id&&isRealEvidence(r));
   const {contacts}=qualificationDirectory(a,id,now);
-  const entries=new Map(rows('intakes').map(x=>[x.id,x]));
+  const entries=new Map([...rows('intakes'),...rows('channelSources')].map(x=>[x.id,x]));
   const pubs=new Map(rows('publications').filter(x=>x.status==='published').map(x=>[x.id,x]));
   const works=new Map(rows('works').map(w=>[w.id,w]));
   const tasks=new Map(rows('tasks').map(t=>[t.id,t]));
@@ -145,6 +145,10 @@ export function acquisitionReport(a,id,days=7,now=Date.now()){
     signalSource(s).excluded++;
   }
   for(const {lead,blocked,scopes} of contacts.values()){
+    // A recalled-only service thread is kept for audit and future deduplication.
+    if(lead.events?.some(e=>e.type==='platform-recall') && !lead.messages?.some(isRealEvidence) &&
+       !lead.signalIds?.length && lead.events.every(e=>e.type==='platform-recall') &&
+       !scopes.some(s=>s.opportunity))continue;
     const key=contactIdentity(lead);
     if(!people.has(key))people.set(key,{sent:false,responded:false,firstAt:0,qualified:0,wonAt:0,paths:new Map()});
     const person=people.get(key);

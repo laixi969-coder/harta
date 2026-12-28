@@ -327,7 +327,7 @@ export default function App() {
             {page === 'comments' && <Comments />}
             {page === 'leads' && <Leads />}
             {page === 'followup' && (embedded ? <CustomerRecord /> : <FollowUp />)}
-            {page === 'inbox' && <Inbox />}
+            {page === 'inbox' && <Inbox key={routeRevision} />}
             {page === 'studio' && <Studio />}
             {page === 'history' && <HistoryPage />}
             {page === 'settings' && <SettingsPage />}

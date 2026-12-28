@@ -5,17 +5,19 @@ import type { Platform } from '../../shared/types';
 import type { InboxThread, ReplyDraft } from '../../shared/messages';
 import { platformNames } from './PlatformConnections';
 import { Busy, Empty } from './ui';
+import { DouyinSync, inboxVisible } from './DouyinSync';
 export function Inbox() {
   const { notify, data, navigate } = useWorkspace();
   const [threads, setThreads] = useState<InboxThread[]>([]),
     [drafts, setDrafts] = useState<ReplyDraft[]>([]),
     [selected, setSelected] = useState(''),
-    [platform, setPlatform] = useState<Platform>('xiaohongshu'),
+    [platform, setPlatform] = useState<Platform>(() =>
+      new URLSearchParams(location.search).get('platform') === 'xiaohongshu' ? 'xiaohongshu' : 'douyin'),
     [busy, setBusy] = useState(false),
-    [matchLeads, setMatchLeads] = useState(false),
+    [accountId, setAccountId] = useState(''),
     [text, setText] = useState('');
-  const t = threads.find((t) => t.id === selected);
-  const platformThreads = threads.filter((t) => t.platform === platform);
+  const platformThreads = threads.filter(t => t.platform === platform && (!accountId || accountId === t.accountId));
+  const t = platformThreads.find((t) => t.id === selected);
   const fetchSequence = useRef(0);
   async function update() {
     const sequence = ++fetchSequence.current;
@@ -26,7 +28,7 @@ export function Inbox() {
   }
   useEffect(() => {
     void update().catch((e) => notify(e.message, true));
-    const timer = setInterval(() => void update().catch(() => {}), 4000);
+    const timer = setInterval(() => { if (inboxVisible()) void update().catch(() => {}); }, 4000);
     return () => clearInterval(timer);
   }, []);
   async function action(fn: () => Promise<unknown>) {
@@ -40,16 +42,6 @@ export function Inbox() {
     } finally {
       setBusy(false);
     }
-  }
-  async function sync() {
-    if (!matchLeads) return api('/inbox/douyin/sync', {});
-    setMatchLeads(false);
-    const {read, linked, remaining} = await api<{read:number; linked:number; remaining:number}>(
-      '/inbox/douyin/sync', { matchLeads: true },
-    );
-    notify(read
-      ? '已读取 ' + read + ' 个会话，新关联 ' + linked + ' 条线索' + (remaining ? '，另有 ' + remaining + ' 个可继续同步' : '')
-      : '未找到可唯一匹配的线索，可在会话中手动关联原评论');
   }
   async function select(thread: InboxThread) {
     setSelected(thread.id);
@@ -99,7 +91,7 @@ export function Inbox() {
             onChange={(e) => {
               setPlatform(e.target.value as Platform);
               setSelected('');
-              setMatchLeads(false);
+              setAccountId('');
               setText('');
             }}
           >
@@ -108,17 +100,7 @@ export function Inbox() {
           </select>
         </label>{' '}
         {platform === 'douyin' ? (
-          <>
-            <button className="btn primary" disabled={busy} onClick={() => void action(sync)}>
-              {matchLeads ? '同步匹配会话' : '连接并同步官方会话'}
-            </button>
-            {busy && <Busy text="正在处理" />}
-            <label className="field-hint" style={{display:'block'}}>
-              <input type="checkbox" checked={matchLeads} disabled={busy}
-                onChange={e => setMatchLeads(e.target.checked)} />
-              本次按用户 ID 关联唯一线索，并读取最多 5 个匹配会话的收发记录（可能标为已读）
-            </label>
-          </>
+          <DouyinSync busy={busy} setBusy={setBusy} onAccount={setAccountId} update={update} />
         ) : (
           <p className="field-hint">
             小红书浏览器读取已停用。在 Harta「内容获客 → 咨询入口 → 新增表单或渠道」选择小红书，可授权推送或导入 CSV。
@@ -148,7 +130,7 @@ export function Inbox() {
         <section className="panel inbox-detail" aria-label="会话详情">
           {!t ? (
             <Empty title={platformThreads.length ? '选择一个会话' : '还没有会话'}
-              sub={platformThreads.length ? '从会话列表查看消息和回复草稿。' : (platform === 'xiaohongshu' ? '小红书会话读取已停用。请在官方平台查看和发送消息。' : '点击上方「连接并同步官方会话」开始读取。')}
+              sub={platformThreads.length ? '从会话列表查看消息和回复草稿。' : (platform === 'xiaohongshu' ? '小红书会话读取已停用。请在官方平台查看和发送消息。' : '同步后这里只显示官方页面已加载的会话。')}
               action={!platformThreads.length && <button className="btn" onClick={() => navigate('settings')}>管理平台连接</button>}/>
           ) : (
             <>
@@ -172,7 +154,7 @@ export function Inbox() {
                     void action(() => api(`/inbox/${t.platform}/sync`, { threadId: t.id }))
                   }
                 >
-                  刷新消息 / 恢复同步
+                  刷新消息（可能标为已读）
                 </button>
                 <label className="field-hint">
                   <input

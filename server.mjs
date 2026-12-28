@@ -6,6 +6,7 @@ import {recordAccountAudience} from './lib/account-audience.mjs';
 import { customerOperations } from './lib/customer-operations.mjs';
 import { ReceiptError } from './lib/channel-receipts.mjs';
 import { manageIntake, resolveIntake, ingest, intakePage, invalidContact, importChannel } from './lib/customer-intake.mjs';
+import {createCustomerSync} from './lib/customer-sync.mjs';
 import {wechatWorkspace} from './lib/wechat-workspace.mjs';
 import { reviewStudioText } from './lib/studio-standard-review.mjs';
 import { hasContentJobs } from './lib/workspace.mjs';
@@ -131,6 +132,7 @@ const MAX_BODY = 64 * 1024;
 const requestLimits = createRateLimiter();
 const expensiveRequests = createConcurrencyGuard();
 const PUBLIC_ORIGIN = process.env.HARTA_PUBLIC_ORIGIN || '';
+const customerSync=createCustomerSync({publicOrigin:PUBLIC_ORIGIN});
 const publicSite = createPublicSite({ root: ROOT, publicOrigin: PUBLIC_ORIGIN });
 const ADMIN_ORIGIN = process.env.HARTA_ADMIN_ORIGIN ? new URL(process.env.HARTA_ADMIN_ORIGIN).origin : '';
 const adminHost = ADMIN_ORIGIN && new URL(ADMIN_ORIGIN).host;
@@ -248,6 +250,16 @@ const TYPES = {
 };
 
 async function handleApi(req, res, url, origin) {
+  if(url.pathname==='/api/customer-sync' && ['GET','POST'].includes(req.method)){
+    const user=requireUser(req,res);
+    if(!user)return;
+    const input=req.method==='POST'?await readBody(req,4096):null;
+    if(input&&!rateLimit(req,'customer-sync',30,60000,user.email))return json(res,429,{error:'操作过于频繁，请稍后重试'});
+    try{
+      const result=input?await customerSync.action(user.email,input):customerSync.state(user.email,url.searchParams.get('customerId'));
+      return json(res,200,result);
+    }catch(e){return json(res,400,{error:customerSync.publicError(e)});}
+  }
   const intake=url.pathname.match(/^\/api\/(consult|channel)\/([a-f0-9]{16}-[a-f0-9]{48})$/);
   if(intake && req.method==='POST'){
     const channel=intake[1]==='channel';
@@ -1397,6 +1409,19 @@ const server = http.createServer(async (req, res) => {
         if (adminRoutes.has(name)) url.pathname = '/api/' + name;
         else if (name !== 'operations') return json(res, 404, { error: '没有这个接口' });
       }
+      // External callbacks use the platform signature, never a browser session.
+      const xhsCallback=url.pathname.match(/^\/api\/xhs-service\/([a-f0-9]{64})$/);
+      if(xhsCallback && ['GET','POST'].includes(req.method)){
+        const body=req.method==='POST'?await readBody(req,256*1024,5000):'';
+        try{
+          const response=customerSync.callback(xhsCallback[1],{method:req.method,query:url.searchParams,body});
+          res.writeHead(200,securityHeaders({'content-type':'text/plain; charset=utf-8'}));
+          return res.end(response);
+        }catch(e){
+          const denied=e.statusCode===403 || e.name==='ConnectionError';
+          return json(res,denied?403:503,{error:'小程序推送未接收'});
+        }
+      }
       if (!url.pathname.startsWith('/api/connector/') && !(/^\/api\/channel\/[a-f0-9]{16}-[a-f0-9]{48}$/.test(url.pathname)&&req.method==='POST'&&req.headers.authorization?.startsWith('Bearer ')) && !sameOriginMutation(req, origin)) return json(res, 403, { error: "请从 Harta 页面提交操作" });
       const expensive = (req.method === 'POST' && EXPENSIVE_ROUTES.has(url.pathname)) || (req.method === 'GET' && /^\/api\/reports\/[^/]+\/export\//.test(url.pathname));
       const startsJob = req.method === 'POST' && JOB_ROUTES.has(url.pathname);
@@ -1591,6 +1616,9 @@ function purgeOldContent() {
   if (maintenance) return;
   try { purgeExpiredContentRuns(); } catch {console.error('内容检查点清理未完成');}
 }
+setInterval(()=>{
+  if(!maintenance&&!customerSync.hasJobs())customerSync.tick().catch(()=>console.error('微信客服同步未完成'));
+},15000).unref();
 setImmediate(purgeOldContent);
 setInterval(purgeOldContent,60*60*1000).unref();
 hostedBrowser.startWorker();
@@ -1600,7 +1628,7 @@ process.on('message', async message => {
   if (message?.type === 'resume-after-backup') { maintenance = false; openFind.startWorker(); return; }
   if (message?.type !== 'prepare-backup' || typeof message.id !== 'string') return;
   let ready = false;
-  if (!maintenance && !activeRequests && !hasCreativeJobs() && !hasContentJobs() && !hasAcquisitionJobs() && !hasAgentJobs() && !hasOutreachJobs()) {
+  if (!maintenance && !activeRequests && !customerSync.hasJobs() && !hasCreativeJobs() && !hasContentJobs() && !hasAcquisitionJobs() && !hasAgentJobs() && !hasOutreachJobs()) {
     maintenance = true;
     ready = await openFind.prepareMaintenance();
     if (!ready) maintenance = false;

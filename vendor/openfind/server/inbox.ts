@@ -16,7 +16,7 @@ import { intentScore } from './domain.ts';
 import { readCase, restricted } from './sales.ts';
 import { protectionStatus } from './protection.ts';
 export const inboxTransport = {
-  call: (body: unknown) => browserCall<NativeInbox>('/messaging', body),
+  call: (body: unknown, signal?: AbortSignal) => browserCall<NativeInbox>('/messaging', body, signal),
 };
 const platformSchema = z.enum(['xiaohongshu', 'douyin']);
 const router = Router();
@@ -184,12 +184,13 @@ function assertAvailable(platform: Platform) {
   if (protectionStatus(platform).paused) throw new Error('平台保护暂停，请先在设置处理验证或异常');
 }
 
-async function readThread(t: InboxThread, automatic = false) {
+async function readThread(t: InboxThread, automatic = false, signal?: AbortSignal) {
   assertAvailable(t.platform);
   const result = await inboxTransport.call({
     platform: t.platform, operation: 'read', accountId: t.accountId, nativeId: t.nativeId,
     peerId: t.peerId, refresh: !automatic,
-  });
+  }, signal);
+  signal?.throwIfAborted();
   const row = result.threads.find(r => r.nativeId === t.nativeId);
   if (result.platform !== t.platform || result.accountId !== t.accountId || result.selected?.nativeId !== t.nativeId ||
       !row || (t.peerId && row.peerId !== t.peerId) || thread(t.id).revision !== t.revision)
@@ -197,8 +198,8 @@ async function readThread(t: InboxThread, automatic = false) {
   return result;
 }
 
-// A list refresh alone never opens a private conversation. Only the operator's
-// one-shot opt-in may read a bounded set of strictly identified live prospects.
+// A list refresh alone never opens a private conversation. Each opted-in
+// foreground batch is pinned to the selected operator account.
 function matchedLead(t: InboxThread, leads: Lead[]) {
   if (!t.peerId || !/^MS4w[\w-]+$/.test(t.peerId) || t.explicitlyUnlinked || t.stopped) return;
   const peers = leads.filter(l => isRealEvidence(l) && l.source === 'live' && l.platform === 'douyin' && l.authorId === t.peerId);
@@ -215,7 +216,7 @@ function matchedLead(t: InboxThread, leads: Lead[]) {
   return lead.id;
 }
 
-async function syncMatches(rows: InboxThread[]) {
+async function syncMatches(rows: InboxThread[], signal: AbortSignal) {
   const leads = all<Lead>('leads');
   const queue = rows.flatMap(t => {
     douyinPeer(t.nativeId, t.accountId);
@@ -225,11 +226,12 @@ async function syncMatches(rows: InboxThread[]) {
   }).sort((a,b) => (a.t.messagesReadAt || '').localeCompare(b.t.messagesReadAt || ''));
   let read = 0, linked = 0;
   for (const {t,id} of queue.slice(0, 5)) {
+    signal.throwIfAborted();
     // The lead may have been archived, manually unlinked or made ambiguous
     // while a different tab was waiting for the official conversation.
     if (thread(t.id).revision !== t.revision || matchedLead(t, all<Lead>('leads')) !== id) continue;
     try {
-      const result = await readThread(t, true);
+      const result = await readThread(t, true, signal);
       if (matchedLead(t, all<Lead>('leads')) !== id ||
           result.threads.filter(r => r.peerId === t.peerId).length !== 1)
         throw new Error('关联线索已变化，请重新核实');
@@ -243,21 +245,28 @@ async function syncMatches(rows: InboxThread[]) {
   return { read, linked, remaining: queue.length - read };
 }
 
-export async function syncInbox(platform: Platform, id?: string, matchLeads = false) {
-  if (platform !== 'douyin') throw new Error('小红书浏览器读取已停用，请通过授权渠道回传');
+const syncSchema = z.union([
+  z.object({ threadId: z.string().min(1) }).strict(),
+  z.object({ accountId: z.string().regex(/^[1-9]\d{0,31}$/), matchLeads: z.boolean().optional() }).strict(),
+]);
+async function syncInbox(input: z.infer<typeof syncSchema>, signal: AbortSignal) {
+  const platform = 'douyin';
   if (locks.has(platform)) throw new Error('该平台私信操作进行中，请稍后');
   assertAvailable(platform);
   locks.add(platform);
   try {
-    if (id) {
-      const t = thread(id);
+    if ('threadId' in input) {
+      const t = thread(input.threadId);
       if (t.platform !== platform) throw new Error('平台与会话不符');
-      return mergeNative(await readThread(t));
+      return mergeNative(await readThread(t, false, signal));
     }
-    const result = await inboxTransport.call({ platform, operation: 'list', refresh: true });
-    if (result.platform !== platform || result.selected) throw new Error('平台身份或会话变化，请重新连接');
+    const result = await inboxTransport.call({ platform, operation: 'list', refresh: true, accountId: input.accountId }, signal);
+    signal.throwIfAborted();
+    if (result.platform !== platform || result.accountId !== input.accountId || result.selected)
+      throw new Error('抖音账号或会话已变化，请重新连接');
+    for (const row of result.threads) douyinPeer(row.nativeId, input.accountId);
     const rows = mergeNative(result);
-    return matchLeads ? await syncMatches(rows) : rows;
+    return input.matchLeads ? await syncMatches(rows, signal) : { listed: rows.length };
   } finally {
     locks.delete(platform);
   }
@@ -276,14 +285,14 @@ router.get('/inbox', (_req, res) =>
   }),
 );
 router.post('/inbox/:platform/sync', async (req, res) => {
-  const input = z.object({threadId: z.string().min(1).optional(), matchLeads: z.boolean().optional()})
-    .strict().refine(v => !v.threadId || !v.matchLeads).parse(req.body);
   const platform = platformSchema.parse(req.params.platform);
   if (platform === 'xiaohongshu') {
     res.status(410).json({error:'小红书浏览器读取已停用，请通过授权渠道回传'});
     return;
   }
-  res.json(await syncInbox(platform, input.threadId, input.matchLeads));
+  const abort = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+  res.json(await syncInbox(syncSchema.parse(req.body), abort.signal));
 });
 router.put('/inbox/threads/:id', async (req, res) => {
   const input = z

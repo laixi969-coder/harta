@@ -13,7 +13,7 @@ export async function browserCall<T>(path: string, body?: any, signal?: AbortSig
     }
     return await browser.checkLogin(platform) as T;
   }
-  if (path === '/messaging') return await (await import('./messages.ts')).messaging(body) as T;
+  if (path === '/messaging') return await (await import('./messages.ts')).messaging(body, signal) as T;
   if (path === '/status') return await browser.checkLogin(platform) as T;
   if (path === '/search') return await browser.browserSearch(body, signal) as T;
   if (path === '/comments') return await browser.browserComments(body, signal) as T;
