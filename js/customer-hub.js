@@ -61,7 +61,7 @@ export function customerHub(ui){
         panel(context+'verify-'+s.id,'核实原话',form('hub-verify',`
         ${s.publicationId?'<label class="cm-check"><input type="checkbox" name="publicationId" value="'+esc(s.publicationId)+'" required>已核对本账号的发布链接与评论</label>':''}
         ${select('action','核实结果',[['triage','原话真实，条件待核实'],['confirm','已核实适配，值得跟进']])}
-        ${area('note','核实依据','',true,500)}${submit('保存到客户')}`,s.id,'',context));
+        ${area('note','补充依据（选填）','',false,500)}${submit('核实并保存到客户')}${context==='today'?'<button type="submit" class="btn ghost" value="follow">核实并立即跟进</button>':''}`,s.id,'',context));
       return `<div class="hub-choices">${review}${source}
         ${s.existingId?button('open-contact','已有客户',s.existingId):''}
         ${panel(context+'reject-'+s.id,'排除',form('hub-reject',select('reason','排除原因',[['','请选择'],...rejectedReasons])+submit('保留原文并排除'),s.id,'',context))}
@@ -154,7 +154,7 @@ export function customerHub(ui){
       return panel('respond-'+m.id,previous?'更正已发时间':'登记实际回复',form('hub-reply',fields,l.id,'',m.id+(previous?.id||'')));
     };
     const source=s=>s?'<small>'+esc([s.title,s.accountName,s.metadataVersion&&'第 '+s.metadataVersion+' 版'].filter(Boolean).join(' · '))+'</small>':'';
-    const message=m=>`<article class="hub-message" tabindex="-1" data-message-id="${esc(m.id)}"><small>${esc(m.intake?.title||m.channel||'消息')} · ${m.direction==='inbound'?'客户来信':'已发送'} · ${m.source==='openfind_inbox'?esc(m.timeLabel||'平台时间未知')+' · 同步于 ':''}${stamp(messageTime(m))}</small>
+    const message=m=>`<article class="hub-message" tabindex="-1" data-message-id="${esc(m.id)}"><small>${esc(m.intake?.title||m.channel||'消息')} · ${m.direction==='inbound'?'客户来信':'已发送'} · ${m.source==='openfind_inbox'?m.sentAt||m.receivedAt?'平台时间 ':esc(m.timeLabel||'平台时间未知')+' · 同步于 ':''}${stamp(messageTime(m))}</small>
       ${source(m.publicationSnapshot)}
       <p>${esc(m.text)}</p>${m.intake?`<p>授权回复${esc(m.intake.contactType||'方式')}　${esc(m.intake.contact)} ${pending.has(m.id)&&!blocked&&l.route!=='无法联系'?button('hub-copy-contact','复制',m.id):''}${m.intake.preferred?' · 希望预约 '+esc(m.intake.kind==='consultation'?new Date(m.intake.preferred).toLocaleString('zh-CN'):m.intake.preferred):''}</p>`:''}
       ${pending.has(m.id)&&!corrections.has(m.id)?guide(m):''}${replyForm(m)}
@@ -263,7 +263,7 @@ export function customerHub(ui){
       <ul>${r.paths.map(pathRow).join('')}</ul>
       ${r.overlapEffective?`<p>首次有效中有 ${r.overlapEffective} 人来自两路，仅计入最早来源。</p>`:''}
       <p>新增客户中，${noSend} 人未登记发送，${noResponse} 人已发未见回应。结束未成交 ${r.endedNeeds} 笔。</p>
-      <p>本期来信待回 ${pending} 条 · 首次人工回复中位数 ${median===null?'—':Math.ceil(median/60000)+' 分钟（'+timed+' 个会话）'}${untimed?' · '+untimed+' 个会话首回时间不详，未计时':''}</p>
+      <p>本期来信待回 ${pending} 条 · 首次回复中位数 ${median===null?'—':Math.ceil(median/60000)+' 分钟（'+timed+' 个会话）'}${untimed?' · '+untimed+' 个会话首回时间不详，未计时':''}</p>
     </section>`;
     return `<section class="hub-report" aria-label="来源与转化"><div class="hub-tabs">${[7,30,90].map(d=>`<button type="button" data-cm="hub-days" data-id="${d}" aria-pressed="${days===d}">近 ${d} 天</button>`).join('')}</div>
     ${groups.length?`<div class="hub-metrics" role="group" aria-label="选择比较指标">${Object.entries(metrics).map(([key,label])=>`<button type="button" data-cm="hub-metric" data-id="${key}" aria-pressed="${metric===key}">${label}<strong>${totals[key]}</strong></button>`).join('')}</div>`:'<p>本期暂无来源记录</p>'}
@@ -273,7 +273,7 @@ export function customerHub(ui){
     ${more.length?`<details data-cm-detail="${esc(c.id)}:more-sources"><summary>更多来源 · ${more.length}</summary>${more.map(row).join('')}</details>`:''}</div>
     ${panel('spend','补记投入',form('hub-spend',select('sourceKey','来源',groups.map(g=>[g.key,g.label]))+field('cost','本次费用（元）','',false)+field('minutes','本次人工分钟','',false)+submit('计入今日投入')))}`:''}
     ${r.exclusions.length?`<p>排除原因　${r.exclusions.map(([key,n])=>esc(key)+' '+n).join(' · ')}</p>`:''}
-    <details data-cm-detail="${esc(c.id)}:report-help"><summary>建议与统计口径</summary><p>${esc(r.suggestion)}</p><p>每项结果只归到发生时已有的最早来源，按人去重。新增按建档时间，联系和回应仅看这批新增客户，回应只计同一会话发送后的来信。联系率按新增人数计算，回应率按已联系人数计算。首次有效按评定达标与渠道可联系两项都满足的时间，停止联系或撤销后不计，重新达标重新计时。成交按登记时间。每位有效的费用和用时包含同期零有效来源的投入。该路径有来源缺少对应记录或无人首次有效时，人均值显示 —。首回用时按每个会话在本期最早来信到首条关联的人工回复计算，缺确切收发时间不计。待回复按会话最新来信统计，排除停止联系。${r.latency==null?'':'本期最快从建档到有效 '+Math.ceil(r.latency/60000)+' 分钟。'}</p></details></section>`;
+    <details data-cm-detail="${esc(c.id)}:report-help"><summary>建议与统计口径</summary><p>${esc(r.suggestion)}</p><p>每项结果只归到发生时已有的最早来源，按人去重。新增按建档时间，联系和回应仅看这批新增客户，回应只计同一会话发送后的来信。联系率按新增人数计算，回应率按已联系人数计算。首次有效按评定达标与渠道可联系两项都满足的时间，停止联系或撤销后不计，重新达标重新计时。成交按登记时间。每位有效的费用和用时包含同期零有效来源的投入。该路径有来源缺少对应记录或无人首次有效时，人均值显示 —。首回用时按每个会话在本期最早来信到首条关联的已发回复计算，缺确切收发时间不计。待回复按会话最新来信统计，排除停止联系。${r.latency==null?'':'本期最快从建档到有效 '+Math.ceil(r.latency/60000)+' 分钟。'}</p></details></section>`;
   }
   function click(act,id,cId){
     if(act==='hub-metric'&&Object.hasOwn(metrics,id))selectedMetric=id;

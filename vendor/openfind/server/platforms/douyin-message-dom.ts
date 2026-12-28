@@ -1,6 +1,16 @@
 import type { Page } from 'playwright-core';
 import type { InboxMessage, NativeInbox } from '../../shared/messages.ts';
 import { douyinMessageDirection, douyinPeer } from './message-identity.ts';
+// Only a per-message server clock can place an interaction in a follow-up window.
+// Display labels may be relative, shared by several bubbles or absent.
+export function messageInstant(raw: unknown, now = Date.now()): string | undefined {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return;
+  const value = String(raw);
+  if (!/^\d{10}(?:\d{3})?$/.test(value)) return;
+  const ms = Number(value) * (value.length === 10 ? 1000 : 1);
+  if (ms >= Date.UTC(2016, 0, 1) && ms <= now) return new Date(ms).toISOString();
+}
+
 export async function readDouyinTranscript(
   page: Page,
   accountId: string,
@@ -25,6 +35,7 @@ export async function readDouyinTranscript(
           .forEach((img) => img.replaceWith(img.getAttribute('alt') || '[表情]'));
         return {
           nativeId: String(model?.serverId || ''),
+          created: String(model?.createTime ?? ''),
           conversationId: String(model?.conversationId || ''),
           sender: String(model?.sender || ''),
           me: !!n.querySelector('.messageMessageBoxisFromMe'),
@@ -50,6 +61,7 @@ export async function readDouyinTranscript(
     .reverse()
     .map((m) => ({
       nativeId: m.nativeId,
+      occurredAt: messageInstant(m.created),
       text: m.text.slice(0, 5000),
       timeLabel: m.timeLabel,
       kind: m.kind,

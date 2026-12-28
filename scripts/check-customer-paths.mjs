@@ -347,6 +347,64 @@ try {
  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
  assert.ok(await crm.isVisible(),'迟到的创作请求不应覆盖已打开的客户页');
  console.log('通过：延迟创作请求返回后保持在客户页。');
+ // A merchant has already sent a message outside Harta. No second draft,
+ // duplicate contact or account selection is needed to record the response.
+ const start=Date.now(),instant=ms=>new Date(start+ms).toISOString();
+ const local=ms=>new Date(start+ms+8*3600000).toISOString().slice(0,19);
+ await post('acquisition/import',{customerId:'c1',source:'隔离流程',rows:[{platform:'小红书',recordId:'flow',
+   authorId:'flow-user',authorName:'流程测试',publishedAt:instant(-600000),text:'杭州想找厨房改造的师傅，怎么预约？',url:'https://www.xiaohongshu.com/explore/progress'}]});
+ await page.reload();await page.locator('#cm-workbench h1').waitFor();await nav('prospecting');
+ await q.locator('[data-cm=hub-tab][data-id=ready]').click();
+ const verifyFlow=await open('hub-verify',q.locator('[data-candidate]').filter({hasText:'流程测试'}));
+ await verifyFlow.locator('[name=action]').selectOption('confirm');
+ await send(verifyFlow,'acquisition/review');
+ const person=crm.locator('.hub-person');
+ await person.getByRole('heading',{name:'流程测试'}).waitFor();
+ const firstTouch=await open('first-touch',person);
+ await firstTouch.locator('[name=accountId]').selectOption('xhs');
+ await firstTouch.locator('[name=text]').fill('厨房改造需要先上门量尺，请问什么时候方便？');
+ await firstTouch.locator('[name=sentAt]').fill(local(-120000));
+ await firstTouch.locator('[name=confirmed]').check();
+ await send(firstTouch,'acquisition/lead');
+ const answer=await open('record-response',person);
+ await answer.locator('[name=text]').fill('需要厨房改造，确认明天下午两点上门量尺。');
+ await answer.locator('[name=receivedAt]').fill(local(-60000));
+ await send(answer,'acquisition/inquiry');
+ const progress=person.locator('[aria-label=跟进进度]');
+ await progress.filter({hasText:/已触达.*收到回复/}).waitFor();
+ await send(await open('confirm-progress',person.locator('details').filter({has:page.locator('summary',{hasText:'核实有效回复'})})),'acquisition/commerce');
+ await progress.filter({hasText:/有效回复/}).waitFor();
+ // Leave the same contact's editor open on a second device before booking.
+ const second=await context.newPage();
+ second.setDefaultTimeout(7000);
+ await second.route('https://**/*',r=>r.abort());
+ await second.goto(origin);
+ await second.locator('#cm-workbench h1').waitFor();
+ await second.locator('.rail [data-nav=conversations]').click();
+ const other=second.locator('#cm-conversations');
+ await other.locator('aside [data-cm=open-contact]').filter({hasText:'流程测试'}).click();
+ const stale=await open('contact-followup',other);
+ await stale.locator('[name=note]').fill('旧页面的跟进记录');
+ const booking=await open('confirm-progress',person.locator('details').filter({has:page.locator('summary',{hasText:'登记预约'})}));
+ await booking.locator('[name=nextAt]').fill(local(86400000).slice(0,16));
+ await send(booking,'acquisition/commerce');
+ await progress.filter({hasText:/已确认预约/}).waitFor();
+ const buyer=async()=>(await read()).find(l=>l.authorId==='flow-user');
+ assert.equal((await buyer()).messages.length,2);
+ await stale.locator('[type=submit]').click();
+ await stale.locator('.cm-error').filter({hasText:'跟进安排或会话已变化'}).waitFor();
+ await second.close();
+ assert.equal((await buyer()).nextStep,'按约接待客户');
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'跟进进度超宽');
+ await person.locator('[data-cm=progress-sale]').click();
+ const close=person.locator('[data-cm-form=contact-followup]');
+ assert.equal(await close.locator('[name=stage]').inputValue(),'已成交');
+ assert.notEqual((await buyer()).stage,'已成交');
+ await close.locator('[name=note]').fill('隔离验收，已核实订单');
+ await send(close,'acquisition/lead');
+ await progress.filter({hasText:/已成交/}).waitFor();
+ assert.equal((await buyer()).stage,'已成交');
+ console.log('通过：原话核实、首次触达、原会话回复、有效需求、预约提醒与确认成交。');
  assert.deepEqual(errors,[]);console.log('通过：成交归因、成本、移动端、企微和广告授权回传、停用、同人去重与跨渠道禁联。');
 }finally{
  await browser?.close();

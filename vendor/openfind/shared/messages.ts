@@ -1,6 +1,7 @@
 import type { Platform } from './types.ts';
 export interface InboxMessage {
   nativeId: string;
+  occurredAt?: string;
   direction: 'incoming' | 'outgoing';
   text: string;
   timeLabel: string;

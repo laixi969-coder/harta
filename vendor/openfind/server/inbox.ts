@@ -59,21 +59,35 @@ function syncLinkedMessages(t: InboxThread) {
   if (!lead || lead.source !== 'live' || (lead.platform || 'xiaohongshu') !== t.platform ||
       lead.authorId !== (t.peerId || t.nativeId)) return;
   const record = readCase(t.leadId);
-  const seen = new Set(record.events.map(e => e.id));
+  const seen = new Map(record.events.map(e => [e.id,e]));
+  let previousIncomingId = '', enriched = false;
   const at = new Date().toISOString();
   const additions = t.messages.flatMap(m => {
     const id = `im:${t.id}:${m.nativeId}`;
-    if (!m.nativeId || isSystemGreeting(m) || m.kind !== 'text' || !m.text.trim() || seen.has(id)) return [];
-    seen.add(id);
-    return [{
+    if (!m.nativeId || isSystemGreeting(m) || m.kind !== 'text' || !m.text.trim()) return [];
+    if (m.direction === 'incoming') previousIncomingId = m.nativeId;
+    const old = seen.get(id);
+    if (old) {
+      const pm = old.platformMessage;
+      if (pm && !pm.occurredAt && m.occurredAt && old.kind === m.direction && old.content === m.text &&
+          pm.threadId === t.id && pm.accountId === t.accountId && pm.messageId === m.nativeId) {
+        pm.occurredAt = m.occurredAt;
+        enriched = true;
+      }
+      return [];
+    }
+    const event = {
       id, kind: m.direction, channel: 'message' as const, content: m.text, createdAt: at,
       platformMessage: {
         platform: t.platform, accountId: t.accountId, threadId: t.id,
-        messageId: m.nativeId, timeLabel: m.timeLabel,
+        messageId: m.nativeId, timeLabel: m.timeLabel, occurredAt: m.occurredAt,
+        ...(m.direction === 'outgoing' ? { previousIncomingId } : {}),
       },
-    }];
+    };
+    seen.set(id,event);
+    return [event];
   });
-  if (!additions.length && (!t.peerOptedOut || record.stopped)) return;
+  if (!additions.length && !enriched && (!t.peerOptedOut || record.stopped)) return;
   put<SalesCase>('salesCases', {
     ...record, events: [...record.events, ...additions],
     revision: record.revision + 1, updatedAt: at,

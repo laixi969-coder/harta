@@ -1,6 +1,7 @@
 import { demandLanguage } from './demand-rules.js';
-import { contactIdentity, conversationHold, refusal } from './contact-boundaries.js';
-import { currentStageEvent, latestSendTime, threadKey } from './conversation-state.js';
+import { contactIdentity } from './contact-boundaries.js';
+import { latestSendTime } from './conversation-state.js';
+import { milestonesFor, sameConversation } from './followup-progress.js';
 import { matchingPublications } from './publication-identity.js';
 import { publicationPrecedes } from './publication-attribution.js';
 import { isRealEvidence } from './evidence-kind.js';
@@ -41,47 +42,6 @@ function firstSends({directory,now,duplicates}) {
     }
   }
   return people.values();
-}
-
-function sameConversation(reply,sent,lead) {
-  return reply && !reply.intake && !reply.publicationId && !reply.liveSource &&
-    (!reply.platform || reply.platform===lead.platform) && threadKey(reply)===threadKey(sent);
-}
-
-function verifiedOutcome({lead,sent,at,through,blocked},scope,incoming,policy,now) {
-  // A subsequent opt-out must not improve a cohort's apparent results by
-  // removing the send from its denominator. Never give it positive credit.
-  if(blocked)return {};
-  const target=scope.opportunity||lead;
-  const during=value=>Date.parse(value)>through && Date.parse(value)<=at+outcomeWindow.follow*day;
-  const won=target.stage==='已成交' && during(currentStageEvent(target)?.at);
-
-  // Follow-up assessments of other messages do not overwrite the first week.
-  // A correction replaces the same evidence; withdrawal clears the whole need.
-  const facts=new Map();
-  function record(f){
-    if(!isRealEvidence(f) || !(Date.parse(f.updatedAt)<=now))return;
-    if(f.cleared || f.fit==='no')facts.clear();
-    else if(during(f.observedAt))facts.set(f.sourceKey==='note'?f.observedAt:f.sourceKey,f);
-  }
-  for(const event of lead.events||[]){
-    if(event.type==='qualification' && isRealEvidence(event) && (event.opportunityId||'')===scope.scopeId &&
-      Date.parse(event.at)<=now)record(event.assessment);
-  }
-  record(scope.assessment);
-  let replied=false,appointment=false;
-  for(const f of facts.values()){
-    if(f.fit!=='yes' || f.need!=='specific' || !f.note?.trim() || !(Date.parse(f.updatedAt)>=Date.parse(f.observedAt)))continue;
-    if(f.policyRevision!==policy.revision || (scope.opportunity && f.productBasis!==scope.productBasis))return null;
-    if(f.sourceKey!=='note'){
-      const reply=f.sourceKey?.startsWith('message:') && incoming.get(f.sourceKey.slice(8));
-      if(!sameConversation(reply,sent,lead) || !reply.text?.trim() || reply.text!==f.quote ||
-        Date.parse(reply.receivedAt)!==Date.parse(f.observedAt) || refusal(reply.text) || conversationHold(reply.text))continue;
-      replied=true;
-    }
-    if(f.commitment==='appointment')appointment=true;
-  }
-  return {replied,appointment,won};
 }
 
 function originalSignal({scope,scopes,lead,at},signals,context) {
@@ -126,7 +86,11 @@ function history(context) {
     const kind=kindOf(s.text);
     if(!labels[kind])continue;
     if(now-through<outcomeWindow.follow*day){pending++;continue;}
-    const outcome=verifiedOutcome(touch,scope,incoming,directory.policy,now);
+    // A refusal keeps its send in the denominator without adding positive credit.
+    const outcome=touch.blocked?{}:milestonesFor(lead,scope,directory.policy,now,{
+      during:value=>Date.parse(value)>through && Date.parse(value)<=at+outcomeWindow.follow*day,
+      replyTo:id=>sameConversation(incoming.get(id),sent,lead) && incoming.get(id)
+    });
     if(!outcome)continue;
     const id=key(s.platform,source,kind);
     if(!groups.has(id))groups.set(id,{platform:s.platform,source,kind,label:labels[kind],

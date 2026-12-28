@@ -125,6 +125,8 @@ const patchSchema = z
     objection: text,
     nextAction: text,
     nextFollowUp: z.union([z.literal(''), z.iso.datetime()]),
+    // Older editors round-trip the record. The server always sets wonAt below.
+    wonAt: z.iso.datetime().optional(),
     orderReference: text,
     amount: z.number().min(0).max(1000000000),
   })
@@ -166,11 +168,13 @@ router.put('/leads/:id/sales', (req, res) => {
     res.status(400).json({ error });
     return;
   }
+  const updatedAt = new Date().toISOString();
   const record = {
     ...current,
     ...patch,
     revision: current.revision + 1,
-    updatedAt: new Date().toISOString(),
+    wonAt: patch.stage === 'won' ? (current.stage === 'won' ? current.wonAt || current.updatedAt : updatedAt) : undefined,
+    updatedAt,
   };
   put('salesCases', record);
   res.json(record);

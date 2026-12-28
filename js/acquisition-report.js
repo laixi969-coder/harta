@@ -1,8 +1,9 @@
+import { conversationProgress } from './followup-progress.js';
 import { contactIdentity, qualificationDirectory, qualificationStarts } from './lead-qualification.js';
 import { commentTime, publicationPrecedes } from './publication-attribution.js';
 import { reachableAt, verifiedLeadSignal } from './contact-boundaries.js';
 import { isRealEvidence } from './evidence-kind.js';
-import { currentStageEvent, latestSendTime, messageTime, replyBeforeInquiry, threadKey, unansweredMessages } from './conversation-state.js';
+import { currentStageEvent, messageTime, threadKey, unansweredMessages } from './conversation-state.js';
 
 export const rejectedReasons=['地区不符','预算不符','已解决','同行推广','需求不明','无法联系','产品不符','重复'];
 const time=v=>Date.parse(v)||0;
@@ -49,7 +50,7 @@ export function pathSummary(groups){
   }));
 }
 
-// Measure only explicitly linked, timed manual replies. A later unanswered
+// Measure only explicitly linked, timed replies. A later unanswered
 // question may still need attention in an otherwise answered conversation.
 function replySummary(contacts,inWindow){
   const waits=[];
@@ -67,8 +68,9 @@ function replySummary(contacts,inWindow){
     if(!inquiries.size)continue;
     for(const reply of messages){
       const inquiry=inquiries.get(reply.replyTo);
-      if(!inquiry || reply.status!=='sent_manual')continue;
-      if(replyBeforeInquiry(reply,inquiry.m)){invalid++;continue;}
+      if(!inquiry || !['sent_manual','sent_platform'].includes(reply.status))continue;
+      if(reply.status==='sent_platform' && (reply.direction!=='outbound'||threadKey(reply)!==threadKey(inquiry.m)))continue;
+      if(time(reply.sentAt) && time(reply.sentAt)<time(inquiry.m.receivedAt)){invalid++;continue;}
       const t=inquiry.thread,at=time(reply.sentAt);
       if(!at){t.unknown=true;continue;}
       if(!inWindow(at))continue;
@@ -157,21 +159,13 @@ export function acquisitionReport(a,id,days=7,now=Date.now()){
       if(pid && !publicationPrecedes(pubs.get(pid)?.publishedAt,commentTime(s)))continue;
       touch(time(pid?commentTime(s):s.collectedAt||s.review?.at),signalSource(s),works.get(s.workId));
     }
-    const sent=new Map(),messages=(lead.messages||[]).filter(isRealEvidence);
-    const incoming=new Map(messages.filter(m=>m.direction==='inbound' && m.id).map(m=>[m.id,m]));
-    for(const m of messages){
-      const at=messageTime(m);
-      if(!at||at>now||!['sent_platform','sent_manual'].includes(m.status))continue;
-      person.sent=true;
-      if(m.source==='openfind_inbox'&&!m.sentAt)continue;
-      // An inverted legacy reply cannot turn the original inquiry into a response.
-      if(replyBeforeInquiry(m,incoming.get(m.replyTo)))continue;
-      sent.set(threadKey(m),first(sent.get(threadKey(m)),latestSendTime(m,at)));
-    }
+    const messages=(lead.messages||[]).filter(isRealEvidence);
+    const progress=conversationProgress(lead,messages,now);
+    if(progress.sent)person.sent=true;
+    if(progress.responses.size)person.responded=true;
     for(const m of messages){
       if(m.direction!=='inbound')continue;
-      const at=messageTime(m),previous=sent.get(threadKey(m));
-      if(previous&&at>previous&&at<=now&&!m.intake&&m.channel!=='表单'&&(m.source!=='openfind_inbox'||m.receivedAt))person.responded=true;
+      const at=messageTime(m);
       const entry=m.intake;
       if(m.publicationId && !publicationPrecedes(pubs.get(m.publicationId)?.publishedAt,m.receivedAt))continue;
       const origin=m.publicationId?publication(m.publicationId):

@@ -108,6 +108,10 @@ test('Sales stages require actual reply, qualification, quote and order evidence
   assert.equal(c.events.length, 4);
   const { id: _, events, updatedAt, stopped, ...fields } = c;
   assert.equal((await req(path, { ...fields, revision: 0 }, 'PUT')).status, 409);
+  assert.ok(c.wonAt);
+  const edited = await req(path, { ...fields, wonAt: '2025-01-01T00:00:00.000Z', nextAction: '补充订单备注' }, 'PUT');
+  assert.equal(edited.status, 200);
+  assert.equal((await edited.json()).wonAt, c.wonAt);
   const summary = await (await req('/sales/summary')).json();
   assert.equal(summary.find((x: any) => x.source === 'live').amount, 100);
   assert.equal(summary.find((x: any) => x.source === 'demo').amount, 0);

@@ -414,3 +414,34 @@ test('Inbox and CRM agree on contact refusals without treating a request to call
   assert.equal(mergeNative(native('request', [msg('2', text)]))[0].stopped, false);
   assert.equal(refusedContact({}, [], [{text,direction:'inbound'}]), false);
 });
+
+test('Only per-message platform times survive linking, replay and history backfill', async () => {
+  const { messageInstant } = await import('../server/platforms/douyin-message-dom.ts');
+  const at = '2026-01-03T02:00:00.000Z';
+  const ms = Date.parse(at);
+  assert.equal(messageInstant(ms, ms), at);
+  assert.equal(messageInstant(String(ms / 1000), ms), at);
+  for (const raw of ['刚刚', '昨天 10:00', '10:00', '0', '', null, ms + 1]) {
+    assert.equal(messageInstant(raw, ms), undefined);
+  }
+  const data = native('read-time', [msg('incoming'), { ...msg('outgoing'), direction: 'outgoing' }]);
+  data.threads[0].peerId = 'verified-clock';
+  const thread = mergeNative(data)[0];
+  put('leads', { id: 'clock', source: 'live', platform: data.platform, authorId: 'verified-clock' });
+  const result = await req('/inbox/threads/' + thread.id,
+    { revision: thread.revision, watching: false, autoSuggest: false, stopped: false, leadId: 'clock' }, 'PUT');
+  assert.equal(result.status, 200);
+  const read = () => get<import('../shared/sales.ts').SalesCase>('salesCases', 'clock')!;
+  assert.equal(read().events[0].platformMessage?.occurredAt, undefined);
+  assert.equal(read().events[1].platformMessage?.previousIncomingId, 'incoming');
+  data.selected!.messages[0].occurredAt = at;
+  mergeNative(data);
+  const revision = read().revision;
+  mergeNative(data);
+  assert.equal(read().revision, revision);
+  assert.equal(read().events.length, 2);
+  assert.equal(read().events[0].platformMessage?.occurredAt, at);
+  data.selected!.messages[0].occurredAt = new Date(ms+1000).toISOString();
+  mergeNative(data);
+  assert.equal(read().events[0].platformMessage?.occurredAt, at);
+});

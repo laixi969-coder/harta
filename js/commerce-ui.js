@@ -3,6 +3,7 @@ import {businessScopeFor,inferBusinessScope,demandScopeMatcher} from './demand-s
 import {todayInbox} from './today-inbox.js';
 import {customerHub} from './customer-hub.js';
 import {opportunities as opportunityQueue, opportunityView} from './opportunity-queue.js';
+import {followupBasis,followupProgress} from './followup-progress.js';
 import {outcomeWindow} from './outcome-ranking.js';
 import {acquisitionReport} from './acquisition-report.js';
 import { followupLocalTime, interactionFormData } from './conversation-state.js';
@@ -94,6 +95,10 @@ function restore(){
     if(!d)return;
     // A different conversation on this customer can advance the revision.
     // Restore only the operator's edits, never stale message IDs or approval.
+    if(['first-touch','record-response','confirm-progress'].includes(f.dataset.cmForm)){
+      for(const el of f.elements)if(el.name && el.type!=='hidden' && el.type!=='checkbox' && Object.hasOwn(d.values,el.name))el.value=d.values[el.name];
+      return;
+    }
     if(f.dataset.cmForm==='hub-reply'){
       const {elements}=f;
       for(const name of ['text','sentAt','note']){
@@ -153,7 +158,7 @@ function outcomePanel({groups,pending,promoted}){
     ${!total && !pending?'<p class="meta">在客户跟进中登记实际发送，再根据客户来信评定需求。</p>'+button('go-conversations','客户跟进'):''}
     <details class="cm-support"><summary>统计和排序依据</summary>
       <p>只统计当前分级标准下，能对应一条已核实原话的首次发送。观察 ${follow} 天，每人只计一次。拒联后保留发送人数，不计进展。</p>
-      <p>根据同一会话的客户来信确认业务匹配、需求具体，才计有效回复。回复、预约和成交人数可重叠。</p>
+      <p>同一会话的回复经核实匹配且需求具体，才计有效回复。已核实的销售需求与来信原文一致时可自动计入。回复、预约和成交人数可重叠。</p>
       <p>同平台、同来源的需求各满 ${minimum} 人，才比较三项比例（有进展、预约或成交、登记成交）。三项均不低且至少一项明显领先，才在同等匹配、同分的新候选中前移。</p>
     </details>`);
 }
@@ -537,8 +542,8 @@ function intentTrackPanel(lead){
 }
 function contactFollowup(l){
   const evidence=rows('signals').filter(s=>l.signalIds?.includes(s.id));
-  const nextLocal=followupLocalTime(l.nextAt);
-  return `<section aria-label="线索核实与跟进"><h3>跟进</h3>${l.openfindSales?`<p><button type="button" class="btn ghost" data-cm="sales-record" data-id="${esc(l.openfindSales.id)}">查看沟通记录</button></p>`:''}<p>${esc(l.platform)} · ${esc(l.stage)}${l.nextAt?' · 计划 '+stamp(l.nextAt):''}</p>${(l.messages||[]).filter(m=>m.direction==='inbound').map(m=>`<blockquote class="cm-evidence"><p>${esc(m.text)}</p><p class="meta">${esc(m.evidence)}</p>${inquirySource(m)}${!m.liveSource&&!m.publicationId?'<p class="meta">咨询来源未知</p>':''}${demandTopicEditor(l,'message',m.id)}${publicationSourceEditor(l,m)}${liveSourceEditor(l,m)}${m.publicationSourceHistory?.length?`<details><summary>作品来源更正记录（${m.publicationSourceHistory.length}）</summary>${m.publicationSourceHistory.map(h=>`<p>${stamp(h.at)} · ${esc(h.before?.title||'来源未知')} → ${esc(h.after?.title||'来源未知')} · ${esc(h.note)}</p>`).join('')}</details>`:''}${m.liveSourceHistory?.length?`<details><summary>来源更正记录（${m.liveSourceHistory.length}）</summary>${m.liveSourceHistory.map(h=>`<p>${stamp(h.at)} · ${esc(h.before?.title||'来源未知')} → ${esc(h.after?.title||'来源未知')} · ${esc(h.note)}</p>`).join('')}</details>`:''}</blockquote>`).join('')}${evidence.map(s=>`<blockquote class="cm-evidence"><p>${esc(s.text)}</p>${semanticEvidence(s)}${s.publicationAttribution?`<p class="meta">已人工关联作品：${esc(s.publicationAttribution.publicationTitle || '已发布作品')} · ${esc(s.publicationAttribution.note)}</p>${anchor(s.publicationAttribution.publicationUrl,'关联时的作品')}`:''}<p class="meta">评论时间：${stamp(s.publishedAt)}</p>${s.review?.note?`<details class="cm-support"><summary>核实依据</summary><p>${esc(s.review.note)}</p></details>`:''}${anchor(s.url,'回查原始需求')}${s.workId?`<button type="button" class="btn ghost" data-cm="open-source" data-id="${esc(s.workId)}" data-signal="${esc(s.id)}">查看原文与评论</button>`:''}${s.status==='confirmed'?demandTopicEditor(l,'signal',s.id):''}</blockquote>`).join('')}<p>${esc(l.nextStep||'下一步尚未记录')}</p><details data-cm-detail="${businessId}:followup-edit:${l.id}"><summary>更新跟进</summary>${form('contact-followup',`${select('stage','线索阶段',['待核实','值得跟进','已联系','沟通中','已成交','暂不跟进'],l.stage)}${area('note','实际进展或阶段变化依据','',true)}${field('nextStep','下一步',l.nextStep||'')}${field('nextAt','下次跟进时间',nextLocal,false,'datetime-local')}${submit('保存跟进记录')}`,l.id)}</details><details><summary>核实与跟进时间线 · ${(l.events||[]).length}</summary>${(l.events||[]).slice().reverse().map(e=>`<article class="cm-followup-event"><p class="meta">${stamp(e.at)} · ${esc(e.type==='intent-track'?leadIntentEventLabel(e.kind,e.status):e.type==='manual-created'?'手工建档':e.type==='qualification'?'线索分级':e.stage||'核实记录')}</p>${e.note?.length>180?`<details class="cm-support"><summary>展开完整记录</summary><p>${esc(e.note)}</p></details>`:`<p>${esc(e.note)}</p>`}</article>`).join('')}</details></section>`;
+  const nextLocal=followupLocalTime(l.nextAt),basis=followupBasis(l);
+  return `<section aria-label="线索核实与跟进"><h3>跟进</h3>${l.openfindSales?`<p><button type="button" class="btn ghost" data-cm="sales-record" data-id="${esc(l.openfindSales.id)}">查看沟通记录</button></p>`:''}<p>${esc(l.platform)} · ${esc(l.stage)}${l.nextAt?' · 计划 '+stamp(l.nextAt):''}</p>${(l.messages||[]).filter(m=>m.direction==='inbound').map(m=>`<blockquote class="cm-evidence"><p>${esc(m.text)}</p><p class="meta">${esc(m.evidence)}</p>${inquirySource(m)}${!m.liveSource&&!m.publicationId?'<p class="meta">咨询来源未知</p>':''}${demandTopicEditor(l,'message',m.id)}${publicationSourceEditor(l,m)}${liveSourceEditor(l,m)}${m.publicationSourceHistory?.length?`<details><summary>作品来源更正记录（${m.publicationSourceHistory.length}）</summary>${m.publicationSourceHistory.map(h=>`<p>${stamp(h.at)} · ${esc(h.before?.title||'来源未知')} → ${esc(h.after?.title||'来源未知')} · ${esc(h.note)}</p>`).join('')}</details>`:''}${m.liveSourceHistory?.length?`<details><summary>来源更正记录（${m.liveSourceHistory.length}）</summary>${m.liveSourceHistory.map(h=>`<p>${stamp(h.at)} · ${esc(h.before?.title||'来源未知')} → ${esc(h.after?.title||'来源未知')} · ${esc(h.note)}</p>`).join('')}</details>`:''}</blockquote>`).join('')}${evidence.map(s=>`<blockquote class="cm-evidence"><p>${esc(s.text)}</p>${semanticEvidence(s)}${s.publicationAttribution?`<p class="meta">已人工关联作品：${esc(s.publicationAttribution.publicationTitle || '已发布作品')} · ${esc(s.publicationAttribution.note)}</p>${anchor(s.publicationAttribution.publicationUrl,'关联时的作品')}`:''}<p class="meta">评论时间：${stamp(s.publishedAt)}</p>${s.review?.note?`<details class="cm-support"><summary>核实依据</summary><p>${esc(s.review.note)}</p></details>`:''}${anchor(s.url,'回查原始需求')}${s.workId?`<button type="button" class="btn ghost" data-cm="open-source" data-id="${esc(s.workId)}" data-signal="${esc(s.id)}">查看原文与评论</button>`:''}${s.status==='confirmed'?demandTopicEditor(l,'signal',s.id):''}</blockquote>`).join('')}<p>${esc(l.nextStep||'下一步尚未记录')}</p><details data-cm-detail="${businessId}:followup-edit:${l.id}"><summary>更新跟进</summary>${form('contact-followup',`<input type="hidden" name="basis" value="${esc(basis)}">${select('stage','线索阶段',['待核实','值得跟进','已联系','沟通中','已成交','暂不跟进'],l.stage)}${area('note','实际进展或阶段变化依据','',true)}${field('nextStep','下一步',l.nextStep||'')}${field('nextAt','下次跟进时间',nextLocal,false,'datetime-local')}${submit('保存跟进记录')}`,l.id,'',basis)}</details><details><summary>核实与跟进时间线 · ${(l.events||[]).length}</summary>${(l.events||[]).slice().reverse().map(e=>`<article class="cm-followup-event"><p class="meta">${stamp(e.at)} · ${esc(e.type==='intent-track'?leadIntentEventLabel(e.kind,e.status):e.type==='manual-created'?'手工建档':e.type==='qualification'?'线索分级':e.stage||'核实记录')}</p>${e.note?.length>180?`<details class="cm-support"><summary>展开完整记录</summary><p>${esc(e.note)}</p></details>`:`<p>${esc(e.note)}</p>`}</article>`).join('')}</details></section>`;
 }
 function duplicateContacts(lead){
  const similar=rows('leads').filter(other=>other.id!==lead.id&&other.authorName&&other.authorName===lead.authorName);
@@ -573,6 +578,52 @@ function focusCustomer(messageId){
   if(target.getBoundingClientRect().top>innerHeight*.42||target.getBoundingClientRect().top<70)
     target.scrollIntoView({block:'start'});
 }
+function progressPanel(lead,scope,policy,accounts){
+  const p=followupProgress(lead,scope,policy);
+  if(scope.code==='blocked')return '';
+  const target=scope.opportunity||lead;
+  const stages=[p.sent&&'已触达',p.effective?'有效回复':p.responded&&'收到回复',p.appointment&&'已确认预约',p.won&&'已成交'].filter(Boolean);
+  const status=stages.length?`<p class="meta" aria-label="跟进进度">${stages.join(' · ')}</p>`:'';
+  if(!p.active)return status;
+  const key=lead.id+'-'+scope.scopeId;
+  const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${esc(value)}">`;
+  const basis=hidden('opportunityId',scope.scopeId)+hidden('opportunityRevision',scope.opportunity?.revision||0)+hidden('evidenceVersion',scope.evidenceVersion);
+  const draftKey=[scope.scopeId,scope.evidenceVersion,scope.opportunity?.revision,lead.operationRevision,scope.assessment?.revision,policy.revision].join('-');
+  const clock=(name,label)=>field(name,label,'',true,'datetime-local')+button('progress-now','填入当前时间',name);
+  let actions='';
+  if(p.canStart){
+    const senders=accounts.filter(a=>isRealEvidence(a)&&!['inbox','intake'].includes(a.mode));
+    const send=senders.length?form('first-touch',basis+hidden('revision',lead.operationRevision||0)+
+      select('accountId','发送账号',[...(senders.length>1?[['','请选择发送账号']]:[]),...senders.map(a=>[a.id,a.name])])+select('channel','发送渠道',['私信','评论','其他'],lead.route==='可公开回复'?'评论':'私信')+
+      area('text','已发送的原文','',true)+clock('sentAt','实际发送时间')+
+      '<label class="cm-check"><input type="checkbox" name="confirmed" required>已由本人发送，账号与内容无误</label>'+submit('登记首次触达'),lead.id,'',draftKey)
+      :form('review-account',hidden('platform',lead.platform)+field('name',lead.platform+'账号名称','',true,'text',200)+submit('保存账号'),lead.id);
+    actions+=panel('first-'+key,senders.length?'登记首次触达':'添加发送账号',send);
+  }
+  const prior=p.awaiting;
+  if(prior){
+    const sender=accounts.find(a=>a.id===prior.accountId&&isRealEvidence(a));
+    if(sender)actions+=panel('response-'+key,'补录客户回复',form('record-response',
+      hidden('inResponseTo',prior.id)+'<p>'+esc(sender.name)+' · '+esc(prior.channel)+'</p><blockquote>'+esc(prior.text.slice(0,160))+'</blockquote>'+
+      area('text','客户回复原文','',true,6000)+clock('receivedAt','实际收到时间')+submit('核对并保存回复'),lead.id,'',prior.id));
+  }
+  const m=p.confirm;
+  if(m){
+    const evidence=basis+hidden('productBasis',scope.productBasis)+hidden('messageId',m.id)+hidden('baseRevision',scope.assessment?.revision||0)+
+      hidden('policyRevision',policy.revision)+hidden('sourceQuote',m.text);
+    const fields='<blockquote class="cm-quote">'+esc(m.text)+'</blockquote><p class="meta">'+esc(policy.fitCriteria)+'</p>';
+    const submitFor=(kind,label,extra='')=>form('confirm-progress',evidence+hidden('result',kind)+fields+extra+submit(label),lead.id,'',draftKey+kind+m.id);
+    if(p.canVerify)actions+=panel('effective-'+key,'核实有效回复',submitFor('effective','确认业务匹配且需求具体'));
+    if(!p.appointment){
+      const requested=m.intake?.kind==='consultation' && Date.parse(m.intake.preferred)>Date.now()?followupLocalTime(m.intake.preferred):'';
+      const time=target.nextAt||target.nextStep?'<p class="meta">保留已有跟进安排</p>':field('nextAt','预约时间（选填，同步到跟进）',requested,false,'datetime-local');
+      actions+=panel('appointment-'+key,'登记预约',submitFor('appointment','确认需求匹配且双方已约定',time));
+    }
+  }
+  if(p.sent||p.confirm||p.appointment)actions+=button('progress-sale','登记成交',target.id);
+  return status+actions;
+}
+
 function conversations({contacts,policy},incoming){
   const filters=contactFilters.get(businessId)||{};
   const badge=document.getElementById('hub-reply-count');
@@ -607,8 +658,8 @@ function conversations({contacts,policy},incoming){
   return heading('客户','')+toolbar+contactPanel()+`<div class="cm-conversations">
   ${hub.inbox(incoming,l?.id)}
   <aside class="cm-panel" tabindex="-1" id="hub-directory"><h2>联系人</h2>${contactList}</aside>
-  <section class="cm-panel hub-person" tabindex="-1">${l?`<h2>${esc(l.authorName)}</h2>${hub.contact(l,contacts,scope,policy,demandScopeMatcher(data(),customer()))}${intentTrackPanel(l)}${duplicateContacts(l)}${panel(`block-${l.id}`,contact.blocked?'恢复联系':'禁止联系',form(contact.blocked?'unblock':'block',`${area('note','对方意愿或操作依据','',true)}<p class="meta">${contact.blocked?'恢复后可重新安排跟进。':'停止此联系人的营销跟进，并取消尚未发送的草稿。'}</p>${submit(contact.blocked?'记录恢复依据':'停止联系')}`,l.id))}${!contact.blocked&&l.platform!=='其他'?button('browser-contact','打开平台联系',l.id):''}<div class="cm-op-tabs">${needTabs}</div>${qualificationView(l,scope,policy,qualificationUI)}${ops.length&&l.qualification?panel(`grade-before-needs-${l.id}`,'建立购买需求前的分级',qualificationHistory(l,'',qualificationUI)):''}${panel(`new-op-${l.id}`,'新增一次购买需求',opportunityForm(l,null))}${op?`<h3>${esc(op.title)} <span class="cm-tag">${esc(op.stage)}</span></h3><p>${esc(op.productIds?.length?scopeNames(op):'产品待确认')} · ${op.skuIds?.length?op.skuIds.map(id=>esc(rows('skus').find(s=>s.id===id)?.name||'历史规格')).join('、'):'规格未确定'}</p><p>${op.amount==null?'成交金额未记录':`人工记录成交金额：${esc(op.amount)} 元`}</p><p>${esc(op.nextStep||'下一步尚未记录')}</p>${panel(`op-${op.id}`,'更新阶段、产品与下一步',opportunityForm(l,op))}${(op.signalIds||[]).map(id=>rows('signals').find(s=>s.id===id)).filter(Boolean).map(s=>`<blockquote class="cm-evidence">${esc(s.text)}${s.publicationAttribution?`<p class="meta">已人工关联作品：${esc(s.publicationAttribution.publicationTitle || '已发布作品')} · ${esc(s.publicationAttribution.note)}</p>`:''}<div>${anchor(s.url,'原始需求')}${s.workId?button('open-source','查看视频上下文',s.workId):''}</div>${s.status==='confirmed'?demandTopicEditor(l,'signal',s.id):''}</blockquote>`).join('')}
-<div class="cm-messages">${messages.map(m=>`<article class="cm-message ${m.direction==='outbound'?'outbound':''}"><header>${m.direction==='inbound'?'收到咨询':m.status==='sent_platform'?'已发送 · 平台回读':m.status==='sent_manual'?'已发送 · 人工登记':m.status==='cancelled'?'已取消':'待审阅草稿'} · ${esc(m.channel)} <small>${stamp(m.createdAt)}</small></header><p class="cm-quote">${esc(m.text)}</p>${salesPlanView(m.salesPlan,m.method)}${m.direction==='inbound'?demandTopicEditor(l,'message',m.id):''}${inquirySource(m)}${liveSourceEditor(l,m)}${m.liveSourceHistory?.length?`<details><summary>来源更正记录（${m.liveSourceHistory.length}）</summary>${m.liveSourceHistory.map(h=>`<p>${stamp(h.at)} · ${esc(h.before?.title||'来源未知')} → ${esc(h.after?.title||'来源未知')} · ${esc(h.note)}</p>`).join('')}</details>`:''}${m.stale?`<p class="cm-notice">${esc(m.staleReason)}</p>`:''}${m.direction==='outbound'&&['draft','copied'].includes(m.status)?`<p class="meta">发送账号：${esc(accounts.find(a=>a.id===m.accountId)?.name||'历史账号')} · 接收对象：${esc(m.recipient)}</p><div class="acts">${!m.stale&&!contact.blocked&&l.route!=='无法联系'?button('copy-message','复制草稿',m.id)+button('execution-messages','在平台实际发送')+button('browser-message','打开平台联系',m.id):''}</div>${panel(`sent-${m.id}`,'登记实际发送',form('sent',`${field('sentAt','实际发送时间','',true,'datetime-local')}${area('note','平台发送凭证或核对依据','',true)}<label class="cm-check"><input type="checkbox" name="confirmed" required>我已在平台实际发送上述内容</label>${submit('登记已发送')}`,m.id))}`:''}</article>`).join('')||'<p>这个购买需求还没有会话记录。</p>'}</div>
+  <section class="cm-panel hub-person" tabindex="-1">${l?`<h2>${esc(l.authorName)}</h2>${progressPanel(l,scope,policy,accounts)}${hub.contact(l,contacts,scope,policy,demandScopeMatcher(data(),customer()))}${intentTrackPanel(l)}${duplicateContacts(l)}${panel(`block-${l.id}`,contact.blocked?'恢复联系':'禁止联系',form(contact.blocked?'unblock':'block',`${area('note','对方意愿或操作依据','',true)}<p class="meta">${contact.blocked?'恢复后可重新安排跟进。':'停止此联系人的营销跟进，并取消尚未发送的草稿。'}</p>${submit(contact.blocked?'记录恢复依据':'停止联系')}`,l.id))}${!contact.blocked&&l.platform!=='其他'?button('browser-contact','打开平台联系',l.id):''}<div class="cm-op-tabs">${needTabs}</div>${qualificationView(l,scope,policy,qualificationUI)}${ops.length&&l.qualification?panel(`grade-before-needs-${l.id}`,'建立购买需求前的分级',qualificationHistory(l,'',qualificationUI)):''}${panel(`new-op-${l.id}`,'新增一次购买需求',opportunityForm(l,null))}${op?`<h3>${esc(op.title)} <span class="cm-tag">${esc(op.stage)}</span></h3><p>${esc(op.productIds?.length?scopeNames(op):'产品待确认')} · ${op.skuIds?.length?op.skuIds.map(id=>esc(rows('skus').find(s=>s.id===id)?.name||'历史规格')).join('、'):'规格未确定'}</p><p>${op.amount==null?'成交金额未记录':`人工记录成交金额：${esc(op.amount)} 元`}</p><p>${esc(op.nextStep||'下一步尚未记录')}</p>${panel(`op-${op.id}`,'更新阶段、产品与下一步',opportunityForm(l,op))}${(op.signalIds||[]).map(id=>rows('signals').find(s=>s.id===id)).filter(Boolean).map(s=>`<blockquote class="cm-evidence">${esc(s.text)}${s.publicationAttribution?`<p class="meta">已人工关联作品：${esc(s.publicationAttribution.publicationTitle || '已发布作品')} · ${esc(s.publicationAttribution.note)}</p>`:''}<div>${anchor(s.url,'原始需求')}${s.workId?button('open-source','查看视频上下文',s.workId):''}</div>${s.status==='confirmed'?demandTopicEditor(l,'signal',s.id):''}</blockquote>`).join('')}
+<div class="cm-messages">${messages.map(m=>`<article class="cm-message ${m.direction==='outbound'?'outbound':''}"><header>${m.direction==='inbound'?'收到咨询':m.status==='sent_platform'?'已发送 · 平台回读':m.status==='sent_manual'?'已发送 · 人工登记':m.status==='cancelled'?'已取消':'待审阅草稿'} · ${esc(m.channel)} <small>${m.source==='openfind_inbox'&&!m.receivedAt&&!m.sentAt?'同步于 ':''}${stamp(m.receivedAt||m.sentAt||m.createdAt)}</small></header><p class="cm-quote">${esc(m.text)}</p>${salesPlanView(m.salesPlan,m.method)}${m.direction==='inbound'?demandTopicEditor(l,'message',m.id):''}${inquirySource(m)}${liveSourceEditor(l,m)}${m.liveSourceHistory?.length?`<details><summary>来源更正记录（${m.liveSourceHistory.length}）</summary>${m.liveSourceHistory.map(h=>`<p>${stamp(h.at)} · ${esc(h.before?.title||'来源未知')} → ${esc(h.after?.title||'来源未知')} · ${esc(h.note)}</p>`).join('')}</details>`:''}${m.stale?`<p class="cm-notice">${esc(m.staleReason)}</p>`:''}${m.direction==='outbound'&&['draft','copied'].includes(m.status)?`<p class="meta">发送账号：${esc(accounts.find(a=>a.id===m.accountId)?.name||'历史账号')} · 接收对象：${esc(m.recipient)}</p><div class="acts">${!m.stale&&!contact.blocked&&l.route!=='无法联系'?button('copy-message','复制草稿',m.id)+button('execution-messages','在平台实际发送')+button('browser-message','打开平台联系',m.id):''}</div>${panel(`sent-${m.id}`,'登记实际发送',form('sent',`${field('sentAt','实际发送时间','',true,'datetime-local')}${area('note','平台发送凭证或核对依据','',true)}<label class="cm-check"><input type="checkbox" name="confirmed" required>我已在平台实际发送上述内容</label>${submit('登记已发送')}`,m.id))}`:''}</article>`).join('')||'<p>这个购买需求还没有会话记录。</p>'}</div>
 ${contact.blocked?'<p class="cm-notice">对方已拒绝联系，不能生成或复制联系草稿。</p>':`<section class="cm-agent-box"><h3>销售沟通</h3><p>草稿需审阅后复制到官方平台发送。</p><div class="acts">${button('execution-messages','人工发送说明')}</div>${['已成交','已结束'].includes(op.stage)?'<p>本次需求已结束。可新增需求或手动回复。</p>':op.manualTakeover||l.manualTakeover?'<p>已人工接管，智能体不会继续起草。</p>':form('outreach',`${select('agentId','使用智能体',[['','请选择已启用接待职责的智能体'],...agents.map(a=>[a.id,a.versions.at(-1).config.name])])}${select('accountId','发送账号',[['','请选择'],...accounts.map(a=>[a.id,a.name])])}${select('channel','联系渠道',['评论','私信'])}${select('signalId','公开回复的原评论',[['','私信可不选'],...rows('signals').filter(s=>op.signalIds?.includes(s.id)).map(s=>[s.id,s.text.slice(0,60)])])}${submit('结合上下文起草')}`,op.id)}${l.manualTakeover?panel(`resume-contact-${l.id}`,'恢复该联系人的智能体建议',form('resume-contact',`${area('note','恢复依据','',true)}${submit('恢复建议')}`,l.id)):panel(`control-${op.id}`,op.manualTakeover?'恢复建议':'人工接管',form(op.manualTakeover?'resume':'handoff',`${area('note','操作原因','',true)}${submit(op.manualTakeover?'恢复智能体建议':'接管本次需求')}`,op.id))}</section>`}
 ${panel(`inbound-${op.id}`,'登记收到的新消息',form('inquiry',`${select('accountId','接收账号',[['','请选择'],...accounts.map(a=>[a.id,a.name])])}${select('channel','渠道',['评论','私信'])}${area('text','消息原文','',true,6000)}${field('messageId','平台消息 ID（选填）')}${field('receivedAt','实际收到时间','',true,'datetime-local')}${field('evidence','来源或核对依据','',true)}${submit('保存消息')}`,op.id))}
 ${panel(`manual-${op.id}`,'写回复或生成建议',form('manual-draft',`${!contact.blocked?button('suggest-manual','帮我起草回复',op.id):''}${select('accountId','发送账号',[['','请选择'],...accounts.map(a=>[a.id,a.name])])}${select('channel','渠道',['评论','私信'])}${field('recipient','接收对象或原评论链接','',true)}${area('text','回复正文','',true)}${submit('保存人工草稿')}`,op.id))}
@@ -808,7 +859,7 @@ export function installCommerceUI(context){
     if(f.dataset.cmForm==='creation-start'){f.querySelector('[data-cm=content-platform]').click();return;}
     const fd=interactionFormData(f),value=Object.fromEntries(fd);for(const name of ['productIds','skuIds','signalIds','assetIds','referenceWorkIds'])value[name]=fd.getAll(name);
     if(value.baseRevision)value.baseRevision=Number(value.baseRevision);value.confirmed=fd.has('confirmed');
-    const fromInbox=Boolean(f.closest('.today-inbox'));
+    const fromInbox=Boolean(f.closest('.today-inbox')) && e.submitter?.value!=='follow';
     const action=f.dataset.cmForm, cId=f.dataset.business||f.dataset.key.split(':')[0],payload={...value,customerId:cId,id:f.dataset.id||undefined};
     const l=rows('leads').find(l=>l.id===contactId),op=rows('opportunities').find(o=>o.id===opId);
     const btn=e.submitter,label=btn?.textContent;let notification='',createNow=false;f.dataset.busy='true';busy++;if(btn){btn.disabled=true;btn.textContent='处理中…';}f.querySelector('.cm-error').textContent='';
@@ -828,6 +879,7 @@ export function installCommerceUI(context){
           const q=opportunityQueue(data(),cId,Date.now(),customer());
           const row=[...q.ready,...q.review,...q.research].find(s=>s.id===f.dataset.id);
           if(!row)throw new Error('需求已变化，请刷新后重试');
+          if(kind==='verify'&&!fields.note?.trim())fields.note=fields.action==='confirm'?'已核对原话并确认业务适配':'已核对原话，条件待核实';
           if(kind==='reject'&&!fields.reason)throw new Error('请选择排除原因');
           await api('review',{customerId:cId,signalId:row.id,fromQueue:true,sourceQuote:row.text,sourceAuthorId:row.authorId,
             ...fields,...(kind==='reject'?{action:'exclude',note:fields.reason}:{})});
@@ -984,8 +1036,13 @@ export function installCommerceUI(context){
         await api('commerce',{...payload,action,packId:pack.id,scopeHash:pack.productReview.currentHash,contentHash:pack.productReview.contentHash});
       }else if(action==='outreach')await api('outreach',{...payload,opportunityId:f.dataset.id});
       else if(action==='inquiry')await api('inquiry',{...payload,opportunityId:f.dataset.id,leadId:l.id,platform:l.platform,authorId:l.authorId,authorName:l.authorName});
+      else if(action==='first-touch'){
+        await api('lead',{...payload,action,leadId:f.dataset.id,revision:Number(value.revision),opportunityRevision:Number(value.opportunityRevision)});
+        notification='首次触达已登记';
+      }
+      else if(action==='record-response')await api('inquiry',{...payload,leadId:f.dataset.id});
       else if(action==='manual-draft')await api('lead',{...payload,action:'draft',opportunityId:f.dataset.id,leadId:l.id});
-      else if(['qualify-lead','clear-qualification','qualification-policy'].includes(action)){
+      else if(['qualify-lead','clear-qualification','qualification-policy','confirm-progress'].includes(action)){
         const request={...payload,action,leadId:f.dataset.id,policyRevision:Number(value.policyRevision),opportunityRevision:Number(value.opportunityRevision)};
         if(action==='qualification-policy'){request.actions=fd.getAll('actions');request.reviewDays=Number(value.reviewDays);}
         if(action==='qualify-lead'){
@@ -1182,12 +1239,19 @@ export function installCommerceUI(context){
     if(act==='filter-targets'||act==='clear-targets'){const input=document.querySelector('#cm-prospecting [data-target-search]'),value=act==='clear-targets'?'':String(input?.value||'').trim().slice(0,200);targetSearches.set(businessId,value);targetSearchDrafts.set(businessId,value);targetPages.set(businessId,0);renderCommerceUI();document.querySelector('#cm-prospecting [data-target-search]')?.focus();return;}
     if(act==='target-page'){const page=Number(id);if(Number.isSafeInteger(page)&&page>=0){targetPages.set(businessId,page);renderCommerceUI();document.querySelector('#cm-prospecting [data-target-search]')?.focus();}return;}
     if(act==='filter-contacts'||act==='clear-contacts'){const input=document.querySelector('#cm-conversations [data-contact-search]'),value=act==='clear-contacts'?'':String(input?.value||'').trim().slice(0,200);contactSearches.set(businessId,value);contactSearchDrafts.set(businessId,value);contactPages.set(businessId,0);renderCommerceUI();document.querySelector('#cm-conversations [data-contact-search]')?.focus();return;}
-    if(act==='schedule-qualified'){
+    if(act==='progress-now'){
+      b.closest('form').elements[id].value=followupLocalTime(new Date(),true);return;
+    }
+    if(act==='schedule-qualified'||act==='progress-sale'){
       const kind=rows('opportunities').some(o=>o.id===id)?'opportunity':'contact-followup';
       const editor=[...document.querySelectorAll('#cm-conversations [data-cm-form]')].find(f=>f.dataset.cmForm===kind && f.dataset.id===id);
       const details=editor?.closest('details');
       if(details){
         details.open=true;openDetails.add(details.dataset.cmDetail);
+        if(act==='progress-sale'){
+          editor.elements.stage.value='已成交';
+          editor.elements.note.focus();editor.scrollIntoView({block:'center'});return;
+        }
         const step=editor.elements.nextStep;
         if(b.dataset.step&&!step.value){step.value=b.dataset.step;step.dispatchEvent(new Event('input',{bubbles:true}));}
         step.focus();editor.scrollIntoView({block:'center'});

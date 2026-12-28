@@ -32,6 +32,8 @@ export interface SalesEvent {
     threadId: string;
     messageId: string;
     timeLabel: string;
+    occurredAt?: string;
+    previousIncomingId?: string;
   };
   id: string;
   kind: 'outgoing' | 'incoming' | 'note' | 'quote' | 'order' | 'optout';
@@ -51,6 +53,7 @@ export interface SalesCase {
   nextAction: string;
   nextFollowUp: string;
   stopped: boolean;
+  wonAt?: string;
   orderReference: string;
   amount: number;
   events: SalesEvent[];
